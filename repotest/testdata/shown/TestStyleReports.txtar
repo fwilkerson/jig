@@ -1,0 +1,9 @@
+TestStyleReports shows each state below. go test writes this file again on each run.
+-- go tool style finds a problem --
+go tool style -l .: exit status 1
+order.go:16: the line breaks this rule: a blank line follows a closing brace
+
+Run go tool style . to fix the formatting, the blank lines and the order. Fix a wide line by hand.
+-- go.mod names no style --
+go: no such tool "github.com/fwilkerson/jig/cmd/style"
+Run go mod edit -tool=github.com/fwilkerson/jig/cmd/style to add it.
