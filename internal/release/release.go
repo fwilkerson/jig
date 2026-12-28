@@ -146,10 +146,10 @@ type release struct {
 	tagIsNew   bool // this run created it
 	tagPushed  bool
 	url        string // of the release on GitHub, or empty if there is none
-	hasBuild   bool
-	hasTry     bool
+	hasBuild   bool   // the project has the task [BuildTask]
+	hasTry     bool   // the project has the task [TryTask]
 
-	buildDir string   // holds all that the build needs, or is empty if there was none
+	buildDir string   // the temporary folder with the checkout and the built files, or "" if nothing was built
 	files    []string // the paths of what goes on the release
 
 	out   io.Writer
@@ -213,15 +213,15 @@ func (r *release) buildFiles(ctx context.Context) (string, error) {
 	// mise run --at makes such a checkout too, but leaves it behind when the terminal closes or a SIGTERM reaches mise.
 	// A hook may write files, for which Go would call the checkout dirty.
 	if _, err := r.git(ctx, "-c", "core.hooksPath="+os.DevNull, "worktree", "add", "--quiet", "--detach",
-		r.checkout(), r.commit); err != nil {
+		r.checkoutDir(), r.commit); err != nil {
 		return "", err
 	}
 
 	cmd := r.command(ctx, "mise", "run", BuildTask, r.version, folder)
-	cmd.Dir = r.checkout()
+	cmd.Dir = r.checkoutDir()
 
 	// mise may ask whether to trust the config in a new place. This one is of the commit that the developer releases.
-	trusted := r.checkout()
+	trusted := r.checkoutDir()
 	if others := os.Getenv("MISE_TRUSTED_CONFIG_PATHS"); others != "" {
 		trusted += string(filepath.ListSeparator) + others
 	}
@@ -267,8 +267,8 @@ func (r *release) checkVersion(refs map[string]string) error {
 	return nil
 }
 
-// checkout returns the folder of the clean checkout in which the build runs.
-func (r *release) checkout() string { return filepath.Join(r.buildDir, "checkout") }
+// checkoutDir returns the folder of the clean checkout in which the build runs.
+func (r *release) checkoutDir() string { return filepath.Join(r.buildDir, "checkout") }
 
 func (r *release) command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, name, args...)
@@ -323,7 +323,7 @@ func (r *release) deleteBuild(ctx context.Context) {
 
 	// Without the folder, this takes the checkout out of the list of git worktree. It fails if the checkout never got
 	// there.
-	_, _ = r.git(context.WithoutCancel(ctx), "worktree", "remove", "--force", "--force", r.checkout())
+	_, _ = r.git(context.WithoutCancel(ctx), "worktree", "remove", "--force", "--force", r.checkoutDir())
 
 	if err != nil {
 		r.printf("jig: a folder of the build is left. Delete it yourself: %v\n", err)
@@ -359,7 +359,7 @@ func (r *release) findRelease(ctx context.Context) error {
 		case found.Tag != r.version:
 			continue
 		case found.Draft && r.hasBuild:
-			// gh release delete would take a release that is out before a draft of the same version.
+			// gh release delete goes by the tag. If a published release has the same one, it could delete that instead.
 			return fmt.Errorf("GitHub has a draft of %s, which may lack files: %s. Delete it with gh api "+
 				"--method DELETE %s, and run the same command again", r.version, found.URL, found.APIURL)
 		case found.Draft:
