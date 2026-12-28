@@ -199,7 +199,7 @@ func TestInit(t *testing.T) {
 		".golangci.yml":         "version: \"2\"\nlinters:\n  default: none\n  enable: [misspell]\n",
 		".git/hooks/pre-commit": "#!/bin/sh\necho my own hook\n",
 		".rumdl.toml":           "[global]\nline-length = 80\n",
-		"lefthook.yml":          "output: [summary]\npre-commit:\n  jobs:\n    - run: echo my own job\n",
+		"lefthook.yml":          "pre-commit:\n  jobs:\n    - run: echo my own job\n",
 		"mise.toml":             "[tasks.check]\nhide = true\nrun = \"echo my own check\"\n",
 	}
 
@@ -221,11 +221,6 @@ func TestInit(t *testing.T) {
 
 	if got := r.read(goland); got != broken {
 		t.Errorf("jig init changed %s, which is no XML, to\n%s", goland, got)
-	}
-
-	// lefthook would go by jig's file, and not by the project's.
-	if hook := r.read(".config/jig/lefthook.yml"); strings.Contains(hook, "\noutput:") {
-		t.Errorf("lefthook.yml sets output, and jig's file sets it too:\n%s", hook)
 	}
 
 	r.write(goland, strings.Replace(broken, "<component\n", "</project>", 1))

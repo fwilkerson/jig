@@ -153,8 +153,13 @@ var (
 	}
 )
 
-// lefthookSetting matches a setting of how lefthook prints, in YAML, TOML or JSON.
-var lefthookSetting = regexp.MustCompile(`(?m)(?:^|[{,])\s*["']?(output|colors)["']?\s*[:=]`)
+var (
+	// lefthookSetting matches a setting of how lefthook prints. In YAML, a line of a script is indented, and so not
+	// taken for one. JSON has its keys in quotes.
+	lefthookSetting = regexp.MustCompile(`(?m)^(output|colors)\s*[:=]|"(output|colors)"\s*:`)
+
+	configFile = regexp.MustCompile(`[^\s"',\[\]]+\.(?:ya?ml|toml|jsonc?)\b`)
+)
 
 // toolPin matches the name and version of a tool in jig's mise config. It leaves out go, whose version comes from
 // go.mod.
@@ -200,10 +205,8 @@ func (p project) config() (map[string]string, error) {
 		config[path] = strings.ReplaceAll(string(text), "GO_VERSION", mod.Go)
 	}
 
-	// In lefthook, a file overrides the one that extends it, so what the project sets itself has to go from jig's.
-	lefthook := p.find(lefthookNames)
-	for _, set := range lefthookSetting.FindAllStringSubmatch(p.read([]string{lefthook})[lefthook], -1) {
-		config[lefthookConfig] = strings.Replace(config[lefthookConfig], "\n"+set[1]+": false\n", "\n", 1)
+	for _, name := range p.lefthookSettings() {
+		config[lefthookConfig] = strings.Replace(config[lefthookConfig], "\n"+name+": false\n", "\n", 1)
 	}
 
 	return config, nil
@@ -310,6 +313,29 @@ func (p project) installHook() (installed bool, todo []string, err error) {
 	_, err = p.output("mise", "exec", "--", "lefthook", "install")
 
 	return err == nil, nil, err
+}
+
+// lefthookSettings returns the settings of how lefthook prints that the project makes, in its config or in a file that
+// this names. In lefthook, a file overrides the one that extends it, so jig's has to leave these out.
+func (p project) lefthookSettings() []string {
+	config := p.find(lefthookNames)
+	files := []string{config}
+
+	for _, name := range configFile.FindAllString(p.read(files)[config], -1) {
+		if name != lefthookConfig {
+			files = append(files, name)
+		}
+	}
+
+	var names []string
+
+	for _, text := range p.read(files) {
+		for _, set := range lefthookSetting.FindAllStringSubmatch(text, -1) {
+			names = append(names, set[1]+set[2])
+		}
+	}
+
+	return names
 }
 
 // lockTools has mise write the checksum of each tool that jig runs. mise would do so on the first check otherwise.
