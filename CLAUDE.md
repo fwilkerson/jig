@@ -17,7 +17,8 @@ adds at most 1 to what `go test` takes in a project. Agents run both again and a
 pays for the second, so their time decides how fast work gets done. Go by the median of several runs on a quiet machine.
 The gate itself never fails for its time. A test or a check has to be worth its time, so measure before you add one.
 
-A test keeps its state to itself, so that it can run alone and beside others.
+Run tests with `go tool jig test`, which takes what `go test` takes. The gate then does not run what passed again. A
+test keeps its state to itself, so that it can run alone and beside others.
 
 When you changed Go code outside of tests, commit, and run the skill `legible` once with the range of your work, such as
 `main...HEAD`. Do so before `/code-review`, so that this one sees your fixes. List in your report each thing that it
