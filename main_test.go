@@ -514,6 +514,8 @@ func newRepo(t *testing.T) repo {
 
 	r := repo{t, t.TempDir(), []string{
 		"GOWORK=off",
+		"GIT_CONFIG_GLOBAL=/dev/null", // so git goes by no setting of the developer's own, such as core.hooksPath
+		"GIT_CONFIG_NOSYSTEM=1",
 		"LEFTHOOK_OUTPUT=execution_out", // without the times
 	}}
 	r.write("go.mod", "module example.com/shop\n\ngo 1.27.2\n\nreplace github.com/fwilkerson/jig => "+jig+"\n")
