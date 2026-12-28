@@ -29,14 +29,6 @@ version in `go.mod`, such as a bot, run `go tool jig init`. `jig check` fails un
 
 Each new clone needs the git hook, so run `go tool jig init` once there. It writes nothing else.
 
-jig has no release yet. Until then, a project can try a checkout of it:
-
-```sh
-go mod edit -replace github.com/fwilkerson/jig=/path/to/jig
-go get -tool github.com/fwilkerson/jig
-go tool jig init
-```
-
 ## Add your own rules
 
 `jig init` writes the files in `.config/jig/`, and `.config/mise/conf.d/jig.toml`, again after each upgrade. Put what is
