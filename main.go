@@ -205,9 +205,9 @@
 //
 //	/legible main...HEAD
 //
-// A look runs a model: with Claude Opus 5.6, it cost $0.11 for a change of 30 lines and $0.26 for a package of 2,000.
-// So it is no part of jig check. A session runs the skill where you type it, or where the CLAUDE.md of the project asks
-// for it, for which the README has a text. jig init does not change that file.
+// A look runs a model at a high effort: with Claude Opus 5.6, a change of 100 to 400 lines took about two minutes and
+// $0.60, and a package $0.60 to $1.60. So it is no part of jig check. A session runs the skill where you type it, or
+// where the project asks for it, for which the README has a text. jig init does not change the project's CLAUDE.md.
 //
 // # Release
 //

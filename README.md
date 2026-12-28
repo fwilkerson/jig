@@ -173,9 +173,9 @@ directory of a package:
 /legible main...HEAD
 ```
 
-A look runs a model: with Claude Opus 5.6, it cost $0.11 for a change of 30 lines and $0.26 for a package of 2,000. So
-`jig check` does not run it. To have each session run it on its own work, put this in the `CLAUDE.md` of your project,
-which `jig init` does not change:
+A look runs a model at a high effort: with Claude Opus 5.6, a change of 100 to 400 lines took about two minutes and
+$0.60, and a package $0.60 to $1.60. So `jig check` does not run it. To have each session run it on its own work, put
+this in the `CLAUDE.md` of your project, which `jig init` does not change:
 
 ```markdown
 When you changed Go code outside of tests, commit, and run the skill `legible` once with the range of your work, such as
