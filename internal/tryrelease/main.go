@@ -61,7 +61,7 @@ func main() {
 const (
 	jig = "github.com/fwilkerson/jig"
 
-	// oldGo is older than any jig since v0.8.0 needs.
+	// oldGo is too old for jig v0.7.1 and later, so the command in README.md has to fetch a newer Go.
 	oldGo = "go@1.27.2"
 
 	unsorted = "package main\n\nfunc total() int { return 3 }\n\nfunc main() { println(total()) }\n"
