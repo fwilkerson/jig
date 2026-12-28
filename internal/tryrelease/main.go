@@ -39,7 +39,8 @@ func main() {
 	err = try(dir, version, string(readme), func(name string, args ...string) error {
 		cmd := exec.Command(name, args...)
 		cmd.Dir = dir
-		cmd.Env = append(cmd.Environ(), "GOWORK=off", "GOTOOLCHAIN=local")
+		// Without the last, a go that PATH has before mise's shims would run in place of the old one.
+		cmd.Env = append(cmd.Environ(), "GOWORK=off", "GOTOOLCHAIN=local", "MISE_ACTIVATE_AGGRESSIVE=1")
 
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("%s: %w\n%s", strings.Join(cmd.Args, " "), err, out)

@@ -31,8 +31,9 @@ mise run check
 
 `jig init` lists each file it wrote and what is left for you to do. It changes no config of your own. Commit the files.
 
-To upgrade jig, run the same command again. It moves `go.mod` to the new version too. Run it also where something else
-raised the version of jig in `go.mod`, such as a bot. `jig check` fails until you do.
+To upgrade jig, run the same command again. It moves `go.mod` to the new version too. Where something else raised the
+version in `go.mod`, such as a bot, run `GOTOOLCHAIN=auto go tool jig init`, which keeps that version. `jig check`
+fails until you do.
 
 A new jig may need a newer Go than your project has. `GOTOOLCHAIN=auto` has Go fetch that for this one command, also
 where your own setting is `local`. `jig init` then gives the project that Go, in `go.mod` and through mise.
