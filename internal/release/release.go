@@ -129,8 +129,54 @@ type release struct {
 	style setup.Style
 }
 
-// checkGitHub looks for the release on GitHub. It fails if gh cannot answer, as without a login.
-func (r *release) checkGitHub(ctx context.Context) error {
+// checkVersion checks that the version fits the module path in go.mod, and is not below the last one on the remote.
+// refs has the hash of each ref there, by its name.
+func (r *release) checkVersion(refs map[string]string) error {
+	mod, err := os.ReadFile(filepath.Join(r.root, "go.mod"))
+	if err != nil {
+		return err
+	}
+
+	path := modfile.ModulePath(mod)
+	if _, major, _ := module.SplitPathVersion(path); !module.MatchPathMajor(r.version, major) {
+		return fmt.Errorf("go.mod names the module %s, which cannot have the version %s. From v2 on, the path ends in "+
+			"the major version, such as /v2", path, r.version)
+	}
+
+	last := ""
+
+	for ref := range refs {
+		if v, ok := strings.CutPrefix(ref, "refs/tags/"); ok && isVersion(v) && semver.Compare(v, last) > 0 {
+			last = v
+		}
+	}
+
+	if semver.Compare(r.version, last) < 0 {
+		return fmt.Errorf("%s is not above %s, the last version. Choose a higher one", r.version, last)
+	}
+
+	return nil
+}
+
+// combined runs a command in the root, and returns all that it prints.
+func (r *release) combined(ctx context.Context, name string, args ...string) (string, error) {
+	out, err := r.command(ctx, name, args...).CombinedOutput()
+	return string(out), err
+}
+
+func (r *release) command(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = r.root
+	// A command may have started others, as git does with a hook, and has to end them.
+	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	cmd.WaitDelay = 5 * time.Second
+
+	return cmd
+}
+
+// findRelease looks for the release on GitHub, and sets url if it is there. It fails if the release is a draft or has
+// other notes, or if gh cannot answer, as without a login.
+func (r *release) findRelease(ctx context.Context) error {
 	if _, err := exec.LookPath("gh"); err != nil {
 		return errors.New("gh is not on PATH, and creates the release on GitHub. Install it, and run gh auth login")
 	}
@@ -168,8 +214,9 @@ func (r *release) checkGitHub(ctx context.Context) error {
 	return nil
 }
 
-// checkTag looks at the tags of the version, here and on the remote, whose refs it gets.
-func (r *release) checkTag(ctx context.Context, refs map[string]string) error {
+// findTag looks for the tag of the version, here and on the remote, and sets tagged and tagPushed. It fails if the tag
+// is on another commit or holds other notes. refs has the hash of each ref on the remote, by its name.
+func (r *release) findTag(ctx context.Context, refs map[string]string) error {
 	name := "refs/tags/" + r.version
 
 	tag, pushed := refs[name]
@@ -228,50 +275,6 @@ func (r *release) checkTag(ctx context.Context, refs map[string]string) error {
 	return nil
 }
 
-// checkVersion checks the version against go.mod and the versions on the remote, whose refs it gets.
-func (r *release) checkVersion(refs map[string]string) error {
-	mod, err := os.ReadFile(filepath.Join(r.root, "go.mod"))
-	if err != nil {
-		return err
-	}
-
-	path := modfile.ModulePath(mod)
-	if _, major, _ := module.SplitPathVersion(path); !module.MatchPathMajor(r.version, major) {
-		return fmt.Errorf("go.mod names the module %s, which cannot have the version %s. From v2 on, the path ends in "+
-			"the major version, such as /v2", path, r.version)
-	}
-
-	last := ""
-
-	for ref := range refs {
-		if v, ok := strings.CutPrefix(ref, "refs/tags/"); ok && isVersion(v) && semver.Compare(v, last) > 0 {
-			last = v
-		}
-	}
-
-	if semver.Compare(r.version, last) < 0 {
-		return fmt.Errorf("%s is not above %s, the last version. Choose a higher one", r.version, last)
-	}
-
-	return nil
-}
-
-// combined runs a command in the root, and returns all that it prints.
-func (r *release) combined(ctx context.Context, name string, args ...string) (string, error) {
-	out, err := r.command(ctx, name, args...).CombinedOutput()
-	return string(out), err
-}
-
-func (r *release) command(ctx context.Context, name string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = r.root
-	// A command may have started others, as git does with a hook, and has to end them.
-	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
-	cmd.WaitDelay = 5 * time.Second
-
-	return cmd
-}
-
 func (r *release) git(ctx context.Context, args ...string) (string, error) {
 	return r.output(ctx, "git", args...)
 }
@@ -308,8 +311,8 @@ func (r *release) pushMain(ctx context.Context) (string, error) {
 	return "", nil
 }
 
-// pushTag tags the commit with the notes, and pushes the tag. A tag of its own that did not get out goes away again,
-// since what puts the push right may be a commit, which then needs the tag.
+// pushTag tags the commit with the notes, and pushes the tag. If the push fails, it deletes a tag that it has just
+// created, so that the tag can go on a commit that fixes the cause.
 func (r *release) pushTag(ctx context.Context) (string, error) {
 	if !r.tagged {
 		// By itself, git takes out each line that starts with #, such as a Markdown heading. The config says whether it
@@ -520,11 +523,11 @@ func prepare(ctx context.Context, version, notesPath string) (*release, error) {
 		return nil, err
 	}
 
-	if err := r.checkTag(ctx, refs); err != nil {
+	if err := r.findTag(ctx, refs); err != nil {
 		return nil, err
 	}
 
-	if err := r.checkGitHub(ctx); err != nil {
+	if err := r.findRelease(ctx); err != nil {
 		return nil, err
 	}
 

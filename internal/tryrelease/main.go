@@ -58,7 +58,8 @@ const (
 	sorted   = "package main\n\nfunc main() { println(total()) }\n\nfunc total() int { return 3 }\n"
 )
 
-// try has run set up a project in dir with a version of jig, and use it there. run fails if a command does.
+// try sets up a project in dir with a version of jig, and checks that jig works there. It calls run for each command,
+// which returns an error if the command fails.
 func try(dir, version string, run func(name string, args ...string) error) error {
 	file := filepath.Join(dir, "main.go")
 	if err := os.WriteFile(file, []byte(unsorted), 0o600); err != nil {
