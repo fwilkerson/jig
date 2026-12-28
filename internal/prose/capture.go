@@ -87,7 +87,7 @@ func Captures(root string) ([]string, error) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
-		case !d.IsDir() && isCapture(path):
+		case !d.IsDir() && strings.Contains(filepath.ToSlash(path), captureDir) && strings.HasSuffix(path, captureExt):
 			captures = append(captures, path)
 		}
 
@@ -144,8 +144,4 @@ func declaresTest(dir, test string) (bool, error) {
 	}
 
 	return false, nil
-}
-
-func isCapture(path string) bool {
-	return strings.HasSuffix(path, captureExt) && strings.Contains(filepath.ToSlash(path), captureDir)
 }

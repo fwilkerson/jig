@@ -65,21 +65,9 @@ type shownVars struct {
 
 type typedPackage struct{ typed.Package }
 
+// hasLetter reports whether the message has a letter outside its verbs. "%d: %s" has none.
 func (m Message) hasLetter() bool {
 	return strings.ContainsFunc(strings.Join(m.parts(), ""), unicode.IsLetter)
-}
-
-func (m Message) heldBy(state string) bool {
-	for _, part := range m.parts() {
-		_, rest, found := strings.Cut(state, part)
-		if !found {
-			return false
-		}
-
-		state = rest
-	}
-
-	return true
 }
 
 // parts returns "no order", "in" and "" for the format "no order %d in %s".
@@ -104,6 +92,20 @@ func (m Message) parts() []string {
 	}
 
 	return parts
+}
+
+// shownIn reports whether state has the message's text, with anything in place of a verb such as %d.
+func (m Message) shownIn(state string) bool {
+	for _, part := range m.parts() {
+		_, rest, found := strings.Cut(state, part)
+		if !found {
+			return false
+		}
+
+		state = rest
+	}
+
+	return true
 }
 
 func (p typedPackage) constantText(e ast.Expr) (string, bool) {
@@ -337,7 +339,7 @@ func Messages(root string) ([]Message, error) {
 		for _, msg := range p.messages(shown) {
 			msg.Path = fromRoot(msg.Path)
 			for _, s := range states {
-				if msg.heldBy(s.text) {
+				if msg.shownIn(s.text) {
 					msg.Capture = fromRoot(s.path)
 
 					break
@@ -397,7 +399,7 @@ func fieldKey(obj types.Object) string {
 func findShownVars(pkgs []typedPackage) shownVars {
 	shown := shownVars{params: map[paramKey]bool{}, fields: map[string]bool{}}
 
-	show := func(fn function, obj types.Object, isFormat bool) (added bool) {
+	markShown := func(fn function, obj types.Object, isFormat bool) (added bool) {
 		if key := fieldKey(obj); key != "" && !shown.fields[key] {
 			shown.fields[key], added = true, true
 		}
@@ -421,7 +423,7 @@ func findShownVars(pkgs []typedPackage) shownVars {
 			for _, fn := range p.functions() {
 				for _, e := range p.shownExprs(fn.body, shown) {
 					for _, operand := range operands(e.expr) {
-						added = show(fn, p.Object(operand), e.isFormat) || added
+						added = markShown(fn, p.Object(operand), e.isFormat) || added
 					}
 				}
 			}
@@ -487,6 +489,7 @@ func operands(e ast.Expr) []ast.Expr {
 	return []ast.Expr{e}
 }
 
+// showsText reports whether fn is a library function that shows its user the text passed as param, such as fmt.Errorf.
 func showsText(fn types.Object, param *types.Var) bool {
 	// The method Error of the type error has no package.
 	if _, ok := fn.(*types.Func); !ok || fn.Pkg() == nil {
