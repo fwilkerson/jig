@@ -97,9 +97,11 @@ func (p project) testEnv() (goroot string, env []string, err error) {
 	return golang["GOROOT"], env, nil
 }
 
-// testPath takes the tools that only the developer's own config of mise names out of a PATH that mise made. Its shims,
-// which are on PATH too, run them. To answer from an earlier run, go resolves the links in each path that a test looked
-// at, so dozens of directories cost seconds. And a new version of such a tool would have each test run again.
+// testPath returns path, a PATH that mise made, without the directories of tools that the project's own mise config
+// does not name. Those tools still run, through mise's shims, which are on PATH too.
+//
+// To answer from an earlier run, go resolves the links in each path that a test looked at, so dozens of directories
+// cost seconds. And a new version of such a tool would have each test run again.
 func (p project) testPath(path string) (string, error) {
 	var tools map[string][]struct {
 		Path string `json:"install_path"`

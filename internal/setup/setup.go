@@ -56,7 +56,8 @@ var (
 	}
 )
 
-// toolPin matches a tool in jig's config of mise that runs by that config, which go does not.
+// toolPin matches the name and version of a tool in jig's mise config. It leaves out go, whose version comes from
+// go.mod.
 var toolPin = regexp.MustCompile(`(?m)^(golangci-lint|lefthook|rumdl) = "(.*)"`)
 
 type goMod struct {
@@ -69,36 +70,6 @@ type goMod struct {
 type project struct {
 	root string
 	out  io.Writer
-}
-
-// clashes returns the command that runs jig's check, and what to do about each task that hides one of jig's.
-func (p project) clashes() (check string, todo []string, err error) {
-	out, err := p.output("mise", "tasks", "ls", "--hidden", "--json")
-	if err != nil {
-		return "", nil, err
-	}
-
-	var tasks []struct{ Name, Source string }
-	if err := json.Unmarshal([]byte(out), &tasks); err != nil {
-		return "", nil, fmt.Errorf("mise tasks ls --json: %w", err)
-	}
-
-	check = "mise run check"
-
-	for _, t := range tasks {
-		if t.Name != "check" && t.Name != "fix" || strings.HasSuffix(filepath.ToSlash(t.Source), "/"+miseConfig) {
-			continue
-		}
-
-		todo = append(todo, fmt.Sprintf("%s has a task named %s, which hides jig's. Rename it, or go on running jig's "+
-			"with go tool jig %s.", p.fromRoot(t.Source), t.Name, t.Name))
-
-		if t.Name == "check" {
-			check = "go tool jig check"
-		}
-	}
-
-	return check, todo, nil
 }
 
 func (p project) command(name string, args ...string) *exec.Cmd {
@@ -315,17 +286,6 @@ func (p project) requireJig(version string) error {
 	return p.tidy()
 }
 
-// rumdlTodo says how to have the project's own rumdl config extend jig's, unless it does.
-func (p project) rumdlTodo() []string {
-	config := p.find(rumdlNames)
-	if p.mentions(config, rumdlConfig) {
-		return nil
-	}
-
-	return []string{fmt.Sprintf("jig checks Markdown by its own rules alone, and not by %s. To have both, put this in "+
-		".rumdl.toml, above what you keep of yours: extends = %q", config, rumdlConfig)}
-}
-
 // stale returns each file of jig's that is not as this version of jig writes it.
 func (p project) stale() ([]string, error) {
 	config, err := p.config()
@@ -344,6 +304,37 @@ func (p project) stale() ([]string, error) {
 	slices.Sort(stale)
 
 	return stale, nil
+}
+
+// taskTodo says what to do about each mise task of the project that hides one of jig's. It also returns the command
+// that runs jig's check, which is not mise run check if that task is hidden.
+func (p project) taskTodo() (check string, todo []string, err error) {
+	out, err := p.output("mise", "tasks", "ls", "--hidden", "--json")
+	if err != nil {
+		return "", nil, err
+	}
+
+	var tasks []struct{ Name, Source string }
+	if err := json.Unmarshal([]byte(out), &tasks); err != nil {
+		return "", nil, fmt.Errorf("mise tasks ls --json: %w", err)
+	}
+
+	check = "mise run check"
+
+	for _, t := range tasks {
+		if t.Name != "check" && t.Name != "fix" || strings.HasSuffix(filepath.ToSlash(t.Source), "/"+miseConfig) {
+			continue
+		}
+
+		todo = append(todo, fmt.Sprintf("%s has a task named %s, which hides jig's. Rename it, or go on running jig's "+
+			"with go tool jig %s.", p.fromRoot(t.Source), t.Name, t.Name))
+
+		if t.Name == "check" {
+			check = "go tool jig check"
+		}
+	}
+
+	return check, todo, nil
 }
 
 // tidy does what go mod tidy -diff in Check asks for. go get leaves go.sum without what the tests of jig need, and with
@@ -393,8 +384,9 @@ func (p project) versionTodo() ([]string, error) {
 	return todo, nil
 }
 
-// writeConfig writes each file that jig owns and is stale, and each file for the project's own config that no other
-// name of that config holds.
+// writeConfig writes each file of jig's that is missing or out of date, and returns the paths it wrote. It also starts
+// a lefthook.yml and a .rumdl.toml for the project's own settings, unless the project has such a config under any name.
+// It fails rather than overwrite a file that jig did not write.
 func (p project) writeConfig() ([]string, error) {
 	config, err := p.config()
 	if err != nil {
@@ -507,7 +499,7 @@ func Init(version string, out io.Writer) error {
 		p.printf("Nothing to write: this repository has what this version of jig shares.\n")
 	}
 
-	check, clashes, err := p.clashes()
+	check, tasks, err := p.taskTodo()
 	if err != nil {
 		return err
 	}
@@ -517,7 +509,12 @@ func Init(version string, out io.Writer) error {
 		return err
 	}
 
-	if left = slices.Concat(left, p.rumdlTodo(), clashes, versions); len(left) > 0 {
+	if config := p.find(rumdlNames); !p.mentions(config, rumdlConfig) {
+		left = append(left, fmt.Sprintf("jig checks Markdown by its own rules alone, and not by %s. To have both, put "+
+			"this in .rumdl.toml, above what you keep of yours: extends = %q", config, rumdlConfig))
+	}
+
+	if left = slices.Concat(left, tasks, versions); len(left) > 0 {
 		p.printf("\nLeft for you to do:\n")
 	}
 
