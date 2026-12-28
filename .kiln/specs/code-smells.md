@@ -116,9 +116,9 @@ the first time where it is called. Raise what would make them stop there and won
 - **A private function with one caller** has to be worth the hop. Alone, almost each looks fine, so compare the
   caller as it is with the caller as it would be with the code written in place, and a comment there if it needs
   one. Raise the function if the second reads better, as it often does for a condition, an assignment, or a few
-  lines that do what their name says. A function is worth the hop where its name tells what happens, and the code
-  would distract from what the caller is about, such as the parsing of a string or a long computation. Length is no
-  fault, neither in the function nor in the caller.
+  lines that do what their name says. That it pairs with another function is no reason to keep it. A function is
+  worth the hop where its name tells what happens, and the code would distract from what the caller is about, such as
+  the parsing of a string or a long computation. Length is no fault, neither in the function nor in the caller.
 - **A method that changes the state of its own type** is normal. Raise it where it reads as a mere question, and
   neither its name nor its comment says that it changes something. Where its file states a rule that such changes go
   through methods, keep the method.
@@ -134,8 +134,8 @@ Most code is fine, and to find nothing is a good answer. Leave alone what you ar
 - **A function with one caller is compared with the same code written in place.** Judged alone, almost each looks fine,
   to an agent and to a developer who has read ten of them.
 - **A command of jig's lists the private functions with one caller** that the change adds or touches, without a model,
-  and the skill puts that list in the prompt. The list is where to look, and never a finding. What the command is called
-  is the builder's choice.
+  and the skill puts that list in the prompt. The list is where to look, and never a finding. It is `jig once`,
+  which takes a range or a directory.
 - **It is a skill that runs in a subagent of its own**, so that the one who judges did not write the code. The skill is
   in jig's repository, with `context: fork`, `background: false` and `effort: medium`. It takes the session's model.
 - **The subagent changes nothing.** Its answer asks the session to fix each find or leave it with a reason, and to list
@@ -179,6 +179,12 @@ Most code is fine, and to find nothing is a good answer. Leave alone what you ar
   with the list, and none without.
 - A command in a skill's text that fails stops the skill. `!` with a command in backticks puts its output in the prompt,
   and `$ARGUMENTS` is all that the session passes, not only its first word.
+- In the build, the text as first approved asked for `addField` in place in 3 of 6 runs, and raised 8, 6 and 7 of the 15
+  points. Its agent kept `addField` as it "pairs with `addParam`". With the sentence on pairs, which the developer then
+  approved, it was 6 of 6 runs, and 9, 11 and 11 points. One of these raised 4 places more on `b404672`. At effort high,
+  the first text did no better on `addField`, for half as much again.
+- jig's own spec at `c58dad8` calls the four functions of test 2 one loop, and agents found that. So try test 2 in a
+  copy without `.kiln/` and without the history.
 - jig sorts declarations, so a function with a new name moves, and a diff shows it as taken out and added.
 - 25 of 28 jobs that landed in kiln and jig changed Go code outside of tests, so to skip the rest saves little.
 

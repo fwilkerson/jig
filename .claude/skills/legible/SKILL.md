@@ -28,9 +28,9 @@ the first time where it is called. Raise what would make them stop there and won
 - **A private function with one caller** has to be worth the hop. Alone, almost each looks fine, so compare the
   caller as it is with the caller as it would be with the code written in place, and a comment there if it needs
   one. Raise the function if the second reads better, as it often does for a condition, an assignment, or a few
-  lines that do what their name says. A function is worth the hop where its name tells what happens, and the code
-  would distract from what the caller is about, such as the parsing of a string or a long computation. Length is no
-  fault, neither in the function nor in the caller.
+  lines that do what their name says. That it pairs with another function is no reason to keep it. A function is
+  worth the hop where its name tells what happens, and the code would distract from what the caller is about, such as
+  the parsing of a string or a long computation. Length is no fault, neither in the function nor in the caller.
 - **A method that changes the state of its own type** is normal. Raise it where it reads as a mere question, and
   neither its name nor its comment says that it changes something. Where its file states a rule that such changes go
   through methods, keep the method.
@@ -54,15 +54,18 @@ For a range, read `git diff <range> -- '*.go' ':!*_test.go'`, and judge only wha
 declarations, so a function that only moved shows up as taken out and added. Leave that one alone. For a package, read
 its Go files that are no tests.
 
-Then take the functions of the list one at a time, never as a group. Read each at its call, and picture the caller with
-the code in place, before you decide.
+Then take the functions of the list one at a time, never as a group. Where a file states that changes go through its
+methods, keep each method there that changes anything. Read each other function at its call. Where its code is only a
+few lines, write out the lines of the caller with that code in place, and compare the two before you decide. After that,
+go through the names and comments that the change adds or touches, each at a place that uses it. That includes those of
+types, fields and constants.
 
 ## What to answer
 
 Change nothing yourself. Give each find with its file and line, what makes the reader stop, and the name, the comment or
 the code to have instead. If there is none, say so in one line, and leave out the rest.
 
-End with one of these, as it is:
+After any finds, end with one of these, as it is:
 
 - after a range: "Fix each of these, or leave it and say why. List each in your report, with what became of it."
 - after a package: "These are for the developer to choose from. Show them each, and change nothing until they say what
