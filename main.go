@@ -33,7 +33,8 @@
 //	.claude/skills/legible/SKILL.md
 //
 // The last is the skill of the section Legible code below. If the project has a skill or a command legible that jig did
-// not write, jig init leaves that alone and writes none. If git ignores the file, jig check does not ask for it.
+// not write, jig init leaves that alone and writes none. If a .gitignore of the project has git ignore the file, jig
+// check passes without it.
 //
 // What a project adds goes in files that jig init leaves alone. It writes lefthook.yml and .rumdl.toml if there are
 // none:

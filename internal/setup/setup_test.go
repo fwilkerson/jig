@@ -29,6 +29,11 @@ func TestLegible(t *testing.T) {
 		"none":                       {nil, jigs, false},
 		"of an older jig":            {map[string]string{legibleSkill: old}, jigs, false},
 		"ignored, as in a new clone": {map[string]string{".gitignore": ".claude/\n"}, jigs, true},
+		"ignored, of an older jig":   {map[string]string{".gitignore": ".claude/\n", legibleSkill: old}, jigs, false},
+		"ignored by the developer alone": {map[string]string{
+			".git/config": "[core]\n\texcludesFile = mine\n", "mine": ".claude/\n",
+		}, jigs, false},
+		"no way to write it":         {map[string]string{".claude": "a file\n"}, "", false},
 		"the project's own":          {map[string]string{legibleSkill: own}, own, true},
 		"a command of the project's": {map[string]string{".claude/commands/legible.md": own}, "", true},
 	} {
@@ -63,7 +68,7 @@ func TestLegible(t *testing.T) {
 				t.Errorf("jig check finds no fault with the skill = %t, want %t:\n%s", passes, tc.before, out.String())
 			}
 
-			if _, err := p.writeConfig(); err != nil {
+			if _, _, err := p.writeConfig(); err != nil {
 				t.Fatal(err)
 			}
 

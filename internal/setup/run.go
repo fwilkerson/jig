@@ -276,14 +276,18 @@ func (p project) lintsFiles(packages, files []string) (bool, error) {
 }
 
 // ownFilesCurrent reports whether each file of jig's is as this version writes it, and prints those that are not. It
-// passes over a skill that git ignores, since a new clone does not have that.
+// passes over a skill that is missing because the project has git ignore it, as in a new clone.
 func (p project) ownFilesCurrent() bool {
 	stale, err := p.stale()
 	if err != nil {
 		p.printf("%v\n", err)
 	}
 
-	stale = slices.DeleteFunc(stale, func(path string) bool { return path == legibleSkill && p.ignores(path) })
+	// Another clone has no rule of the developer's own, and the check should pass or fail there as it does here.
+	stale = slices.DeleteFunc(stale, func(path string) bool {
+		return path == legibleSkill && p.find([]string{path}) == "" &&
+			p.ignores(path, "-c", "core.excludesFile=/dev/null")
+	})
 
 	for _, path := range stale {
 		p.printf("%s is not as this version of jig writes it. Run go tool jig init.\n", path)

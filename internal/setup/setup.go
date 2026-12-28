@@ -52,7 +52,7 @@ func Init(version string, out io.Writer) error {
 		return err
 	}
 
-	wrote, err := p.writeConfig()
+	wrote, skillTodo, err := p.writeConfig()
 	if err != nil {
 		return err
 	}
@@ -90,7 +90,7 @@ func Init(version string, out io.Writer) error {
 		p.printf("installed the git hook, which fixes and checks the files of each commit in this clone\n")
 	}
 
-	if !installed && len(wrote) == 0 {
+	if !installed && len(wrote) == 0 && len(skillTodo) == 0 {
 		p.printf("Nothing to write: this repository has what this version of jig shares.\n")
 	}
 
@@ -109,12 +109,12 @@ func Init(version string, out io.Writer) error {
 			"this in .rumdl.toml, above what you keep of yours: extends = %q", config, rumdlConfig))
 	}
 
-	if p.ownLegible() == "" && p.ignores(legibleSkill) {
-		left = append(left, fmt.Sprintf("git ignores %s, so other clones lack it. Run git add --force %[1]s "+
-			"to commit it all the same.", legibleSkill))
+	if p.mentions(legibleSkill, owned) && p.ignores(legibleSkill) {
+		left = append(left, fmt.Sprintf("git ignores %s, so other clones lack it, and jig check may fail there. "+
+			"Run git add --force %[1]s to commit it all the same.", legibleSkill))
 	}
 
-	if left = slices.Concat(left, tasks, versions, golandTodo); len(left) > 0 {
+	if left = slices.Concat(left, skillTodo, tasks, versions, golandTodo); len(left) > 0 {
 		p.printf("\nLeft for you to do:\n")
 	}
 
@@ -271,9 +271,9 @@ func (p project) goMod() (goMod, error) {
 	return mod, json.Unmarshal([]byte(out), &mod)
 }
 
-// ignores reports whether git ignores the file at path. It ignores none that is staged or committed.
-func (p project) ignores(path string) bool {
-	_, err := p.output("git", "check-ignore", "--quiet", "--", path)
+// ignores reports whether git, run with options, ignores the file at path. It ignores none that is staged or committed.
+func (p project) ignores(path string, options ...string) bool {
+	_, err := p.output("git", append(options, "check-ignore", "--quiet", "--", path)...)
 	return err == nil
 }
 
@@ -553,21 +553,22 @@ func (p project) versionTodo() ([]string, error) {
 
 // writeConfig writes each file of jig's that is missing or out of date, and returns the paths it wrote. It also starts
 // a lefthook.yml and a .rumdl.toml for the project's own settings, unless the project has such a config under any name.
-// It fails rather than overwrite a file that jig did not write.
-func (p project) writeConfig() ([]string, error) {
+// It fails rather than overwrite a file that jig did not write. todo says what to do where it cannot write the skill.
+func (p project) writeConfig() (wrote, todo []string, err error) {
 	config, err := p.config()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	stale, err := p.stale()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	for path, text := range p.read(stale) {
 		if !writtenByJig(text) {
-			return nil, fmt.Errorf("jig did not write %s, and needs that path for its own config. Move your file", path)
+			return nil, nil, fmt.Errorf("jig did not write %s, and needs that path for its own config. Move your file",
+				path)
 		}
 	}
 
@@ -581,7 +582,7 @@ func (p project) writeConfig() ([]string, error) {
 
 		text, err := files.ReadFile("files/project/" + own.source)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		config[own.names[0]] = string(text)
@@ -589,16 +590,23 @@ func (p project) writeConfig() ([]string, error) {
 	}
 
 	for _, path := range stale {
-		if err := os.MkdirAll(filepath.Dir(p.path(path)), 0o755); err != nil {
-			return nil, err
+		err := os.MkdirAll(filepath.Dir(p.path(path)), 0o755)
+		if err == nil {
+			err = os.WriteFile(p.path(path), []byte(config[path]), 0o644)
 		}
 
-		if err := os.WriteFile(p.path(path), []byte(config[path]), 0o644); err != nil {
-			return nil, err
+		switch {
+		case err == nil:
+			wrote = append(wrote, path)
+		case path == legibleSkill: // a sandbox for agents may keep them from changing a skill
+			todo = append(todo, fmt.Sprintf("jig could not write its skill: %v. Run go tool jig init again where "+
+				"it can.", err))
+		default:
+			return nil, nil, err
 		}
 	}
 
-	return stale, nil
+	return wrote, todo, nil
 }
 
 // open finds the project of the working directory.
