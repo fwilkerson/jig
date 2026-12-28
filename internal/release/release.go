@@ -289,6 +289,9 @@ func (r *release) command(ctx context.Context, name string, args ...string) *exe
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = r.root
 	cmd.WaitDelay = grace
+	// With this, no mise that runs here, also one that a task or a hook starts, puts its tasks in a group of their own.
+	// So one signal to the group reaches them all.
+	cmd.Env = append(cmd.Environ(), "MISE_TASK_PGID_MANAGED=1")
 
 	if name != "mise" && hasTerminal() {
 		// git and gh may ask for a passphrase there, so they stay in its session. The terminal sends a Ctrl-C to what
@@ -296,7 +299,6 @@ func (r *release) command(ctx context.Context, name string, args ...string) *exe
 		// long as grace.
 		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	} else {
-		// As the leader of a session, mise puts no task in a group of its own, so one signal reaches all processes.
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		cmd.Cancel = func() error { return endGroup(cmd.Process.Pid) }
 	}

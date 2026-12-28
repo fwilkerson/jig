@@ -334,7 +334,7 @@ func main() {
 		// /legible passes on the first word that it was given, and kiln puts a comma and a sentence after the range.
 		err = listCalledOnce(strings.TrimSuffix(flags.Arg(0), ","))
 	case "release":
-		signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+		signals := []os.Signal{os.Interrupt, syscall.SIGQUIT, syscall.SIGTERM}
 		// A terminal that someone closes sends SIGHUP. Under nohup it is ignored, and has to stay so.
 		if !signal.Ignored(syscall.SIGHUP) {
 			signals = append(signals, syscall.SIGHUP)
