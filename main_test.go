@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -289,9 +290,10 @@ func TestPassedTestsDoNotRunAgain(t *testing.T) {
 	t.Parallel()
 
 	r := newRepo(t)
+	// With the path of r in it, the test has never passed before, so go cannot answer from an earlier run of this one.
 	r.write("seen/seen_test.go", "package seen\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\n"+
-		"func TestSeen(*testing.T) {\n\tfor _, v := range os.Environ() {\n\t\tname, _, _ := strings.Cut(v, \"=\")\n"+
-		"\t\tos.Getenv(name)\n\t}\n}\n")
+		"func TestSeen(t *testing.T) {\n\tt.Log("+strconv.Quote(r.dir)+")\n\n\tfor _, v := range os.Environ() {\n"+
+		"\t\tname, _, _ := strings.Cut(v, \"=\")\n\t\tos.Getenv(name)\n\t}\n}\n")
 	r.init()
 	r.git("add", "-A")
 	r.git("commit", "--no-verify", "-m", "set up")
@@ -526,6 +528,7 @@ func newRepo(t *testing.T) repo {
 	r.git("init", "-q")
 	r.git("config", "user.name", "Ada")
 	r.git("config", "user.email", "ada@example.com")
+	r.git("config", "maintenance.auto", "false") // which would go on after a commit, while a test copies the repository
 
 	return r
 }
