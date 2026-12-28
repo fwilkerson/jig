@@ -52,9 +52,12 @@
 // one of them finds a problem. It takes golangci-lint and rumdl from mise. It also fails if one of jig's own files is
 // not as this version of jig writes it.
 //
-// It prints one line if all is well. Otherwise it prints what failed once all checks have ended: first what go test
-// prints of the packages that fail, then what the other checks found, and last a line that names the checks that
-// failed.
+// What it prints is for an agent, unless stdout is a terminal and AI_AGENT is not set. An agent gets one line if all is
+// well. Otherwise it gets what failed once all checks have ended: first what go test prints of the packages that fail,
+// then what the other checks found, and last a line that names the checks that failed.
+//
+// A person at a terminal gets a line for each check as it ends, and below them the problems of each check. They are in
+// colour unless NO_COLOR is set.
 //
 // # Commit hook
 //
@@ -85,7 +88,8 @@
 //
 //	$ go tool jig test ./store
 //
-// With no argument, jig test runs all. Of the flags of go test, only a run without any counts for jig check.
+// With no argument, jig test runs all, and prints as jig check does. With any, it prints what go test does. Of the
+// flags of go test, only a run without any counts for jig check.
 //
 // Go does run a test again in a new checkout if it opens a file of its module, as package capture does, since Go goes
 // by the file's path and time. Embed a file that a test only reads to avoid that.
@@ -215,7 +219,7 @@ func main() {
 
 	// go test reads what follows, flags too.
 	if command == "test" {
-		exit(setup.Test(args, os.Stdout, os.Stderr))
+		exit(setup.Test(args, os.Stdout, os.Stderr, style()))
 	}
 
 	// Only sort takes a flag. Only sort and fix take names, and once takes one.
@@ -236,7 +240,7 @@ func main() {
 	case "init":
 		err = setup.Init(version(), os.Stdout)
 	case "check":
-		err = setup.Check(os.Stdout)
+		err = setup.Check(os.Stdout, style())
 	case "fix":
 		err = setup.Fix(flags.Args(), os.Stdout)
 	case "sort":
@@ -374,6 +378,15 @@ func sortFiles(roots []string, list bool) error {
 	}
 
 	return found
+}
+
+// style tells who reads what jig prints. A person does at a terminal, unless an agent runs there: Claude Code sets
+// AI_AGENT for what its sessions start. It sets CLAUDECODE too, but an IDE may set that where its user types.
+func style() setup.Style {
+	info, err := os.Stdout.Stat()
+	person := err == nil && info.Mode()&os.ModeCharDevice != 0 && os.Getenv("AI_AGENT") == ""
+
+	return setup.Style{Person: person, Color: person && os.Getenv("NO_COLOR") == ""}
 }
 
 // version returns the version that go run or go install fetched this command at, or an empty string for a build from a

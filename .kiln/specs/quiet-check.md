@@ -96,6 +96,8 @@
   - Without a terminal, golangci-lint and rumdl print no colour. lefthook 2.3.3 prints a coloured line above its
     summary, which ignores `NO_COLOR` and `colors: false`. With `output: false` in its config, also in
     `.config/jig/lefthook.yml`, a pass prints nothing, and a failure the failed job with what it said.
+  - In lefthook, a file overrides the one that extends it. So jig's file leaves out `output` or `colors` where the
+    project's own sets it.
   - `golangci-lint run --show-stats=false` prints nothing where it finds nothing.
   - golangci-lint now runs with `--allow-parallel-runners`, so its runs do not wait for each other.
 - Change nothing in kiln's own checkout. Do not release jig, which its coordinator does.

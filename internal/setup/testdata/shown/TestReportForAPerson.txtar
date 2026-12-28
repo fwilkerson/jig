@@ -1,0 +1,8 @@
+TestReportForAPerson shows each state below. go test writes this file again on each run.
+-- a failed check at a terminal without colour --
+✗ jig sort  0.0s
+
+jig sort
+  cart.go:7: Checkout is out of order: it goes above parse.
+
+Run go tool jig fix to fix what a tool can.

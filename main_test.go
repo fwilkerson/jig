@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,7 +41,7 @@ func TestCheck(t *testing.T) {
 	for _, want := range []string{
 		"ok  \texample.org/other\t0.1s\n", "cart_test.go:10: the total is 3, want 4\n", "FAIL\texample.com/shop\t",
 		"cart.go:7: Checkout is out of order", "cart.go:5:", "README.md:3:",
-		"these found a problem: go test, jig sort, golangci-lint, rumdl.",
+		"\njig: these found a problem: go test, jig sort, golangci-lint, rumdl.\n",
 	} {
 		_, after, found := strings.Cut(rest, want)
 		if !found {
@@ -363,7 +364,7 @@ func TestPassedTestsDoNotRunAgain(t *testing.T) {
 	r.git("worktree", "add", "-q", other.dir)
 
 	out, err := other.jig("check")
-	if err != nil || out != "jig: every check passed.\n" {
+	if err != nil || out != "jig: all passed.\n" {
 		t.Errorf("jig check = %v, want a pass that takes one line:\n%s", err, out)
 	}
 
@@ -418,6 +419,37 @@ func TestStrings(t *testing.T) {
 	}
 
 	capture.Text(t, "a message in a capture whose test is gone, and one in no capture", "$ go tool jig strings\n"+out)
+}
+
+// TestTerminal runs jig where stdout is a terminal, as script gives it one.
+func TestTerminal(t *testing.T) {
+	t.Parallel()
+
+	r := newRepo(t)
+	r.write("shop_test.go", "package shop\n\nimport \"testing\"\n\nfunc TestCart(*testing.T) {}\n")
+
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	args := []string{"-q", "/dev/null", self, "test"}
+	if runtime.GOOS == "linux" {
+		args = []string{"-qec", self + " test", "/dev/null"}
+	}
+
+	for _, tc := range []struct{ reader, agent, noColor, want string }{
+		{"the developer", "", "", "\x1b[32m✓\x1b[0m go test  "},
+		{"the developer without colour", "", "1", "✓ go test  "},
+		{"an agent", "claude-code", "", "jig: all passed."},
+	} {
+		cmd := r.command("script", args...)
+		cmd.Env = append(cmd.Environ(), "RUN_JIG=1", "AI_AGENT="+tc.agent, "NO_COLOR="+tc.noColor)
+
+		if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), tc.want) {
+			t.Errorf("%s gets %v and\n%q\nwant\n%q", tc.reader, err, out, tc.want)
+		}
+	}
 }
 
 // TestTestSeesWhatMiseSets fails a test for want of a variable, and passes it once mise.toml sets that, as the output

@@ -1,0 +1,159 @@
+package setup
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Style says for whom [Check] and [Test] print. The zero Style is for an agent, which reads as little as it can: one
+// line if all is well, or else only what failed.
+type Style struct {
+	// Person has a line for each check as it ends, and groups the problems by check.
+	Person bool
+	// Color adds colour to what a person reads.
+	Color bool
+}
+
+// The colours of a terminal, by the number in its escape code.
+const (
+	bold  = 1
+	faint = 2
+	red   = 31
+	green = 32
+	cyan  = 36
+)
+
+// place matches the file and line of a problem at the start of a line, as each tool prints it.
+var place = regexp.MustCompile(`(?m)^(\s*)([^\s:]+\.\w+:\d+(?::\d+)?)`)
+
+// check is one of the checks that Check runs. Since they run at the same time, passes gets a copy of the project whose
+// out takes only what this check prints.
+type check struct {
+	name   string
+	advice string // what to do about a failure, where what the check prints does not say
+	passes func(project) bool
+}
+
+type result struct {
+	check
+
+	passed  bool
+	printed []byte
+	took    time.Duration
+}
+
+// ended is the line for a check that ended. width is that of the longest name.
+func (s Style) ended(r result, width int) string {
+	mark := s.paint(green, "✓")
+	if !r.passed {
+		mark = s.paint(red, "✗")
+	}
+
+	return fmt.Sprintf("%s %-*s  %s\n", mark, width, r.name, s.paint(faint, fmt.Sprintf("%.1fs", r.took.Seconds())))
+}
+
+func (s Style) paint(color int, text string) string {
+	if !s.Color {
+		return text
+	}
+
+	return fmt.Sprintf("\x1b[%dm%s\x1b[0m", color, text)
+}
+
+// problems shows what a failed check printed, below its name.
+func (s Style) problems(r result) string {
+	text := place.ReplaceAllString(string(r.printed), "$1"+s.paint(cyan, "$2"))
+	text = regexp.MustCompile(`(?m)^(.)`).ReplaceAllString(text, "  $1")
+
+	return "\n" + s.paint(bold, r.name) + "\n" + text
+}
+
+// report runs checks and prints how they went, in style. What jig itself has to say of a failure goes to stderr.
+func (p project) report(checks []check, stderr io.Writer, style Style) error {
+	width := 0
+	for _, c := range checks {
+		width = max(width, len(c.name))
+	}
+
+	results := p.together(checks, func(r result) {
+		if style.Person {
+			p.printf("%s", style.ended(r, width))
+		}
+	})
+
+	var failed, advice []string
+
+	for _, r := range results {
+		if r.passed {
+			continue
+		}
+
+		failed = append(failed, r.name)
+		if r.advice != "" && !slices.Contains(advice, r.advice) {
+			advice = append(advice, r.advice)
+		}
+
+		if style.Person {
+			p.printf("%s", style.problems(r))
+		} else {
+			p.printf("%s", r.printed)
+		}
+	}
+
+	if len(failed) == 0 {
+		if !style.Person {
+			p.printf("jig: all passed.\n")
+		}
+
+		return nil
+	}
+
+	if !style.Person {
+		advice = append(advice, fmt.Sprintf("jig: these found a problem: %s.", strings.Join(failed, ", ")))
+	}
+
+	if len(advice) > 0 {
+		_, _ = fmt.Fprintf(stderr, "\n%s\n", strings.Join(advice, "\n"))
+	}
+
+	return ErrFound
+}
+
+// together runs checks at the same time, and returns their results in the order of checks. It calls ended as each of
+// them ends, with one call at a time.
+func (p project) together(checks []check, ended func(result)) []result {
+	results := make([]result, len(checks))
+
+	var (
+		running sync.WaitGroup
+		one     sync.Mutex
+	)
+
+	for i, c := range checks {
+		running.Go(func() {
+			var printed bytes.Buffer
+
+			own := p
+			own.out = &printed
+
+			start := time.Now()
+			passed := c.passes(own)
+			results[i] = result{c, passed, printed.Bytes(), time.Since(start)}
+
+			one.Lock()
+			defer one.Unlock()
+
+			ended(results[i])
+		})
+	}
+
+	running.Wait()
+
+	return results
+}

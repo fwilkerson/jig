@@ -9,3 +9,4 @@ FAIL
 
 jig: tests see only a few of the variables that are set here. Set another that they need under [env] in mise.toml.
 And the paths that runtime.Caller gives are not on disk, so tests have to find files from their working directory.
+jig: these found a problem: go test.

@@ -1,7 +1,6 @@
 package setup
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +14,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/fwilkerson/jig/internal/order"
 )
@@ -24,15 +22,11 @@ import (
 var ErrFound = errors.New("found a problem")
 
 // Check runs each check on the whole project that the working directory is in, and changes nothing. The checks run at
-// the same time. Check then prints what those that failed found, or one line if none did.
-func Check(out io.Writer) error {
-	p, err := open(out)
+// the same time.
+func Check(out io.Writer, style Style) error {
+	p, err := openForTools(out)
 	if err != nil {
 		return err
-	}
-
-	if _, err := exec.LookPath("mise"); err != nil {
-		return errNoMise // which each check would say in its own words
 	}
 
 	all, err := p.all()
@@ -40,47 +34,7 @@ func Check(out io.Writer) error {
 		return err
 	}
 
-	stale, err := p.stale()
-	if err != nil {
-		return err
-	}
-
-	checks := p.checks(all, stale)
-	printed := make([]bytes.Buffer, len(checks))
-	passed := make([]bool, len(checks))
-
-	var running sync.WaitGroup
-
-	for i, c := range checks {
-		running.Go(func() {
-			own := p
-			own.out = &printed[i]
-			passed[i] = c.passes(own)
-		})
-	}
-
-	running.Wait()
-
-	var failed []string
-
-	for i, c := range checks {
-		if !passed[i] {
-			failed = append(failed, c.name)
-
-			p.printf("%s", &printed[i])
-		}
-	}
-
-	if len(failed) > 0 {
-		p.printf("\njig: these found a problem: %s. Run go tool jig fix to fix what a tool can.\n",
-			strings.Join(slices.Compact(failed), ", "))
-
-		return ErrFound
-	}
-
-	p.printf("jig: every check passed.\n")
-
-	return nil
+	return p.report(p.checks(all), out, style)
 }
 
 // Fix fixes what a tool can in the files named, or in the whole project if there are none. It does not say what is
@@ -138,12 +92,6 @@ func Fix(names []string, out io.Writer) error {
 	return p.write(siblings)
 }
 
-// check is one of the checks that Check runs. It prints to the project's out, which is its own.
-type check struct {
-	name   string
-	passes func(project) bool
-}
-
 // selection is what a command works on, by paths from the project's root.
 type selection struct {
 	goFiles  []string // the files to sort
@@ -173,27 +121,17 @@ func (p project) all() (selection, error) {
 
 // checks returns what Check runs, in the order in which it prints what they find. The tests come first, since they can
 // print a lot. An agent that sees only the end, as kiln shows it, then still sees what the others found.
-func (p project) checks(all selection, stale []string) []check {
-	checks := []check{
-		{"go test", project.testsAll},
-		{"jig init", func(p project) bool {
-			for _, path := range stale {
-				p.printf("%s is not as this version of jig writes it. Run go tool jig init.\n", path)
-			}
+func (p project) checks(all selection) []check {
+	const fix = "Run go tool jig fix to fix what a tool can."
 
-			return len(stale) == 0
-		}},
-		{"go mod tidy", func(p project) bool { return p.passes("go", "mod", "tidy", "-diff") }},
-		{"jig sort", func(p project) bool { return p.sorted(all.goFiles) }},
+	return []check{
+		testCheck,
+		{"jig init", "", project.fresh},
+		{"go mod tidy", fix, func(p project) bool { return p.passes("go", "mod", "tidy", "-diff") }},
+		{"jig sort", fix, func(p project) bool { return p.sorted(all.goFiles) }},
+		{"golangci-lint", fix, func(p project) bool { return p.lints(all.packages) }},
+		{"rumdl", fix, func(p project) bool { return p.rumdl("check", all.markdown) }},
 	}
-
-	for _, config := range p.lintConfigs() {
-		checks = append(checks, check{"golangci-lint", func(p project) bool {
-			return p.passes("mise", append(lintArgs(config), all.packages...)...)
-		}})
-	}
-
-	return append(checks, check{"rumdl", func(p project) bool { return p.rumdl("check", all.markdown) }})
 }
 
 // fix has each tool fix what it can. What one of them did may give another more to do, so it goes on until nothing
@@ -226,6 +164,20 @@ func (p project) fix(s selection) error {
 	return nil
 }
 
+// fresh reports whether each file of jig's is as this version of jig writes it, and prints those that are not.
+func (p project) fresh() bool {
+	stale, err := p.stale()
+	if err != nil {
+		p.printf("%v\n", err)
+	}
+
+	for _, path := range stale {
+		p.printf("%s is not as this version of jig writes it. Run go tool jig init.\n", path)
+	}
+
+	return err == nil && len(stale) == 0
+}
+
 // inModule reports whether no go.mod lies between dir and the root.
 func (p project) inModule(dir string) bool {
 	for ; dir != "."; dir = path.Dir(dir) {
@@ -244,6 +196,28 @@ func (p project) lintConfigs() []string {
 	}
 
 	return []string{golangciConfig}
+}
+
+// lints runs golangci-lint with each config at the same time.
+func (p project) lints(packages []string) bool {
+	var runs []check
+	for _, config := range p.lintConfigs() {
+		runs = append(runs, check{passes: func(p project) bool {
+			return p.passes("mise", append(lintArgs(config), packages...)...)
+		}})
+	}
+
+	passes := true
+
+	for _, r := range p.together(runs, func(result) {}) {
+		if !r.passed {
+			p.printf("%s", r.printed)
+
+			passes = false
+		}
+	}
+
+	return passes
 }
 
 // lintsFiles runs golangci-lint on packages, prints what it finds in files, and reports whether that is nothing. It

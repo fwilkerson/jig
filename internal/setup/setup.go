@@ -559,6 +559,15 @@ func open(out io.Writer) (project, error) {
 	return p, nil
 }
 
+// openForTools finds the project of the working directory for a command that runs tools which mise installs.
+func openForTools(out io.Writer) (project, error) {
+	if _, err := exec.LookPath("mise"); err != nil {
+		return project{}, errNoMise // which each tool would say in its own words
+	}
+
+	return open(out)
+}
+
 // output runs cmd and returns what it prints to stdout. The error holds what cmd prints to stderr.
 func output(cmd *exec.Cmd) (string, error) {
 	var stderr bytes.Buffer

@@ -11,6 +11,9 @@ jig strings   lists each message that the program shows its users, and the captu
 jig once      lists each private function with one caller that a change touches
 ```
 
+An agent gets brief output: one line if all is well, or else only what failed. At your own terminal, you get a line for
+each check, and colour.
+
 golangci-lint, rumdl, lefthook and mise do most of the work. jig brings one config for them, and adds the order of
 declarations and the list of messages, which none of them has. That order puts what other packages can use at the top of
 a file, and how it works below. `go doc github.com/fwilkerson/jig` states it, and is jig's contract.

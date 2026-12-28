@@ -16,24 +16,36 @@ import (
 )
 
 // Test runs go test with args as Check does, so that what passes here does not run again there. A path in args is from
-// the working directory. Without args, it tests each package of the module.
-func Test(args []string, out, stderr io.Writer) error {
-	p, err := open(out)
+// the working directory. Without args, it tests each package of the module, and prints as Check does. Otherwise it
+// prints what go test does.
+//
+// What jig has to say of a failure goes to stderr, since another program may read what go prints with -json.
+func Test(args []string, out, stderr io.Writer, style Style) error {
+	p, err := openForTools(out)
 	if err != nil {
 		return err
 	}
 
-	dir := ""
 	if len(args) == 0 {
-		dir, args = p.root, []string{"./..."}
+		return p.report([]check{testCheck}, stderr, style)
 	}
 
-	passes, err := p.test(dir, args, stderr)
+	passes, err := p.test("", args, stderr)
 	if err == nil && !passes {
+		_, _ = fmt.Fprintf(stderr, "\n%s\n", testCheck.advice)
 		return ErrFound
 	}
 
 	return err
+}
+
+// testCheck runs all tests of the module.
+var testCheck = check{
+	"go test",
+	"jig: tests see only a few of the variables that are set here. Set another that they need under [env] in " +
+		"mise.toml.\nAnd the paths that runtime.Caller gives are not on disk, so tests have to find files from their " +
+		"working directory.",
+	project.testsAll,
 }
 
 // systemPath lists where a system and Homebrew keep their commands. It is the same wherever a test runs, unlike PATH.
@@ -42,8 +54,6 @@ const systemPath = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sb
 // test runs go test in dir, and reports whether it passes. go answers from an earlier run if that run had the same
 // binary, and if each variable that the test read is as it was. -trimpath keeps the path of the checkout out of the
 // binary, and testEnv keeps out what differs from one shell to the next.
-//
-// What jig has to say of a failure goes to stderr, since another program may read what go prints with -json.
 func (p project) test(dir string, args []string, stderr io.Writer) (bool, error) {
 	goroot, env, err := p.testEnv()
 	if err != nil {
@@ -53,15 +63,7 @@ func (p project) test(dir string, args []string, stderr io.Writer) (bool, error)
 	cmd := exec.Command(filepath.Join(goroot, "bin", "go"), append([]string{"test", "-trimpath"}, args...)...)
 	cmd.Dir, cmd.Env, cmd.Stderr = dir, env, stderr
 
-	if p.runShown(cmd) {
-		return true, nil
-	}
-
-	_, _ = fmt.Fprint(stderr, "\njig: tests see only a few of the variables that are set here. Set another that they "+
-		"need under [env] in mise.toml.\nAnd the paths that runtime.Caller gives are not on disk, so tests have to "+
-		"find files from their working directory.\n")
-
-	return false, nil
+	return p.runShown(cmd), nil
 }
 
 // testEnv returns the root of the go that the project uses, and the variables that its tests see.
@@ -170,8 +172,9 @@ func (p project) testsAll() bool {
 		return false
 	}
 
-	// With -json, go would say which line is its own, but it would not count a pass without -json. A test may print
-	// such a line too, but hardly one that names a package of this module.
+	// go test -json would tell go's own lines from those of a test, but go does not count a pass with -json for a run
+	// without it, such as jig test ./store. A test may print such a line too, but hardly one that names a package of
+	// this module.
 	passed := regexp.MustCompile(`(?m)^(ok  |\?   )\t` + regexp.QuoteMeta(mod.Module.Path) + `[/\t].*\n`)
 	p.printf("%s", passed.ReplaceAll(printed.Bytes(), nil))
 
