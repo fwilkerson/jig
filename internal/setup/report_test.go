@@ -16,16 +16,16 @@ func TestReportForAPerson(t *testing.T) {
 
 	sorted := make(chan struct{})
 	checks := []check{
-		{"go test", "Set the variable.", func(p project) bool {
+		{"go test", func(p project) (bool, string) {
 			<-sorted
 			p.printf("--- FAIL: TestCart (0.00s)\n    cart_test.go:10: the total is 3\n")
 
-			return false
+			return false, "Set the variable."
 		}},
-		{"rumdl", "Fix it.", func(project) bool { <-sorted; return false }},
-		{"jig sort", "Fix it.", func(p project) bool {
+		{"rumdl", func(project) (bool, string) { <-sorted; return false, "Fix it." }},
+		{"jig sort", func(p project) (bool, string) {
 			p.printf("cart.go:7: Checkout is out of order\n")
-			return false
+			return false, "Fix it."
 		}},
 	}
 
@@ -51,9 +51,9 @@ func TestReportForAPerson(t *testing.T) {
 	}
 
 	out = &signal{}
-	_ = project{out: out}.report([]check{{"jig sort", "Run go tool jig fix to fix what a tool can.", func(p project) bool {
+	_ = project{out: out}.report([]check{{"jig sort", func(p project) (bool, string) {
 		p.printf("cart.go:7: Checkout is out of order: it goes above parse.\n")
-		return false
+		return false, "Run go tool jig fix to fix what a tool can."
 	}}}, out, Style{Person: true})
 	capture.Text(t, "a failed check at a terminal without colour", regexp.MustCompile(`\d+\.\ds`).ReplaceAllString(out.String(), "0.0s"))
 }

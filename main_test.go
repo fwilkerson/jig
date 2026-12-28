@@ -51,9 +51,10 @@ func TestCheck(t *testing.T) {
 		rest = after
 	}
 
-	for _, passed := range []string{"example.com/shop/page", "example.com/shop/tax", "issues"} {
-		if strings.Contains(out, passed) {
-			t.Errorf("jig check shows %q, which is no problem:\n%s", passed, out)
+	// The failed test reads no variable and opens no file.
+	for _, other := range []string{"example.com/shop/page", "example.com/shop/tax", "issues", "mise.toml", "runtime.Caller"} {
+		if strings.Contains(out, other) {
+			t.Errorf("jig check shows %q, which has nothing to do with a problem here:\n%s", other, out)
 		}
 	}
 }
@@ -447,6 +448,30 @@ func TestTerminal(t *testing.T) {
 	}
 }
 
+// TestTestFindsFilesFromItsDirectory fails a test that opens a file by the path of its source, which go test alone would
+// find.
+func TestTestFindsFilesFromItsDirectory(t *testing.T) {
+	t.Parallel()
+
+	r := newRepo(t)
+	r.write("order.json", "{}\n")
+	r.write("order_test.go", "package shop\n\nimport (\n\t\"os\"\n\t\"path/filepath\"\n\t\"runtime\"\n\t\"testing\"\n)\n\n"+
+		"func TestOrder(t *testing.T) {\n\t_, self, _, _ := runtime.Caller(0)\n"+
+		"\tif _, err := os.ReadFile(filepath.Join(filepath.Dir(self), \"order.json\")); err != nil {\n"+
+		"\t\tt.Error(err)\n\t}\n}\n")
+
+	out, err := r.jig("test", ".")
+	if err == nil {
+		t.Error("jig test found the file by the path of the source, want a failure")
+	}
+
+	if !strings.Contains(out, "\njig: ") || strings.Contains(out, "mise.toml") {
+		t.Errorf("jig test . does not say why the path is wrong, or speaks of variables too:\n%s", out)
+	}
+
+	capture.Text(t, "a test that opens a path from runtime.Caller", "$ go tool jig test .\n"+withoutTimes(out))
+}
+
 // TestTestSeesWhatMiseSets fails a test for want of a variable, and passes it once mise.toml sets that, as the output
 // of the failure says.
 func TestTestSeesWhatMiseSets(t *testing.T) {
@@ -460,6 +485,10 @@ func TestTestSeesWhatMiseSets(t *testing.T) {
 	out, err := r.jig("test")
 	if err == nil {
 		t.Error("jig test passed without the variable in mise.toml, want a failure")
+	}
+
+	if !strings.Contains(out, "mise.toml") || strings.Contains(out, "runtime.Caller") {
+		t.Errorf("jig test does not say where to set the variable, or speaks of paths too:\n%s", out)
 	}
 
 	capture.Text(t, "a test that needs a variable of the shell", "$ go tool jig test\n"+withoutTimes(out))

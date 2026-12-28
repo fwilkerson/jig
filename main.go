@@ -81,6 +81,9 @@
 //	[env]
 //	SHOP_DB = "{{env.SHOP_DB}}"
 //
+// If a failed run prints the name of a variable that the shell sets and the tests do not see, jig names it below. It
+// cannot tell where the output does not name the variable.
+//
 // The go that builds the tests sees no more than they do. Keep a setting of its own, such as GOFLAGS or GOPRIVATE,
 // under [env] too, or have go env -w save it for all projects.
 //

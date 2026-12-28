@@ -1,0 +1,10 @@
+TestTestFindsFilesFromItsDirectory shows each state below. go test writes this file again on each run.
+-- a test that opens a path from runtime.Caller --
+$ go tool jig test .
+--- FAIL: TestOrder (0.00s)
+    order_test.go:13: open example.com/shop/order.json: no such file or directory
+FAIL
+FAIL	example.com/shop	0.00s
+FAIL
+
+jig: paths from runtime.Caller are not on disk. Find files from the test's working directory.

@@ -122,15 +122,19 @@ func (p project) all() (selection, error) {
 // checks returns what Check runs, in the order in which it prints what they find. The tests come first, since they can
 // print a lot. An agent that sees only the end, as kiln shows it, then still sees what the others found.
 func (p project) checks(all selection) []check {
-	const fix = "Run go tool jig fix to fix what a tool can."
+	fixable := func(passes func(project) bool) func(project) (bool, string) {
+		return func(p project) (bool, string) {
+			return passes(p), "Run go tool jig fix to fix what a tool can."
+		}
+	}
 
 	return []check{
 		testCheck,
-		{"jig init", "", project.ownFilesCurrent},
-		{"go mod tidy", fix, func(p project) bool { return p.passes("go", "mod", "tidy", "-diff") }},
-		{"jig sort", fix, func(p project) bool { return p.sorted(all.goFiles) }},
-		{"golangci-lint", fix, func(p project) bool { return p.lints(all.packages) }},
-		{"rumdl", fix, func(p project) bool { return p.rumdl("check", all.markdown) }},
+		{"jig init", func(p project) (bool, string) { return p.ownFilesCurrent(), "" }},
+		{"go mod tidy", fixable(func(p project) bool { return p.passes("go", "mod", "tidy", "-diff") })},
+		{"jig sort", fixable(func(p project) bool { return p.sorted(all.goFiles) })},
+		{"golangci-lint", fixable(func(p project) bool { return p.lints(all.packages) })},
+		{"rumdl", fixable(func(p project) bool { return p.rumdl("check", all.markdown) })},
 	}
 }
 
@@ -188,8 +192,8 @@ func (p project) lintConfigs() []string {
 func (p project) lints(packages []string) bool {
 	var runs []check
 	for _, config := range p.lintConfigs() {
-		runs = append(runs, check{passes: func(p project) bool {
-			return p.passes("mise", append(lintArgs(config), packages...)...)
+		runs = append(runs, check{passes: func(p project) (bool, string) {
+			return p.passes("mise", append(lintArgs(config), packages...)...), ""
 		}})
 	}
 

@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Test runs go test with args as Check does, so that what passes here does not run again there. A path in args is from
@@ -30,40 +31,49 @@ func Test(args []string, out, stderr io.Writer, style Style) error {
 		return p.report([]check{testCheck}, stderr, style)
 	}
 
-	passes, err := p.test("", args, stderr)
-	if err == nil && !passes {
-		_, _ = fmt.Fprintf(stderr, "\n%s\n", testCheck.advice)
-		return ErrFound
+	var printed bytes.Buffer
+
+	p.out = io.MultiWriter(out, &printed)
+
+	passes, env, err := p.test("", args, stderr)
+	if err != nil || passes {
+		return err
 	}
 
-	return err
+	mod, err := p.goMod()
+	if err != nil {
+		return err
+	}
+
+	if advice := testAdvice(printed.String(), mod.Module.Path, os.Environ(), env); advice != "" {
+		_, _ = fmt.Fprintf(stderr, "\n%s\n", advice)
+	}
+
+	return ErrFound
 }
 
 // testCheck runs all tests of the module.
-var testCheck = check{
-	"go test",
-	"jig: tests see only a few of the variables that are set here. Set another that they need under [env] in " +
-		"mise.toml.\nAnd the paths that runtime.Caller gives are not on disk, so tests have to find files from their " +
-		"working directory.",
-	project.testsAll,
-}
+var testCheck = check{"go test", project.testsAll}
 
 // systemPath lists where a system and Homebrew keep their commands. It is the same wherever a test runs, unlike PATH.
 const systemPath = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-// test runs go test in dir, and reports whether it passes. go answers from an earlier run if that run had the same
-// binary, and if each variable that the test read is as it was. -trimpath keeps the path of the checkout out of the
-// binary, and testEnv keeps out what differs from one shell to the next.
-func (p project) test(dir string, args []string, stderr io.Writer) (bool, error) {
+// test runs go test in dir, and returns whether it passes, and the variables that the tests saw.
+//
+// go answers from an earlier run if that run had the same binary, and if each variable that the test read is as it was.
+// -trimpath keeps the path of the checkout out of the binary, and testEnv keeps out what differs from one shell to the
+// next.
+func (p project) test(dir string, args []string, stderr io.Writer) (passes bool, env []string, err error) {
 	goroot, env, err := p.testEnv()
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 
 	cmd := exec.Command(filepath.Join(goroot, "bin", "go"), append([]string{"test", "-trimpath"}, args...)...)
 	cmd.Dir, cmd.Env, cmd.Stderr = dir, env, stderr
+	cmd.WaitDelay = 5 * time.Second // a process that a test left behind may hold the output open
 
-	return p.runShown(cmd), nil
+	return p.runShown(cmd), env, nil
 }
 
 // testEnv returns the root of the go that the project uses, and the variables that its tests see.
@@ -152,13 +162,13 @@ func (p project) testPath(path string) (string, error) {
 	return strings.Join(dirs, ":"), nil
 }
 
-// testsAll tests each package of the module, and reports whether all pass. It prints what go test does of those that
-// fail.
-func (p project) testsAll() bool {
+// testsAll tests each package of the module, and returns whether all pass, or else testAdvice. It prints what go test
+// does of those that fail.
+func (p project) testsAll() (passes bool, advice string) {
 	mod, err := p.goMod()
 	if err != nil {
 		p.printf("%v\n", err)
-		return false
+		return false, ""
 	}
 
 	var printed bytes.Buffer
@@ -166,10 +176,10 @@ func (p project) testsAll() bool {
 	run := p
 	run.out = &printed
 
-	passes, err := run.test(p.root, []string{"./..."}, &printed)
+	passes, env, err := run.test(p.root, []string{"./..."}, &printed)
 	if err != nil {
 		p.printf("%v\n", err)
-		return false
+		return false, ""
 	}
 
 	// go test -json would tell go's own lines from those of a test, but go does not count a pass with -json for a run
@@ -178,7 +188,11 @@ func (p project) testsAll() bool {
 	passed := regexp.MustCompile(`(?m)^(ok  |\?   )\t` + regexp.QuoteMeta(mod.Module.Path) + `[/\t].*\n`)
 	p.printf("%s", passed.ReplaceAll(printed.Bytes(), nil))
 
-	return passes
+	if passes {
+		return true, ""
+	}
+
+	return false, testAdvice(printed.String(), mod.Module.Path, os.Environ(), env)
 }
 
 // miseData returns the directory in which mise keeps its tools.
@@ -202,4 +216,49 @@ func readJSON(v any, cmd *exec.Cmd) error {
 	}
 
 	return nil
+}
+
+// testAdvice returns what to do about a failure that comes from how jig runs tests. It returns nothing where printed,
+// the output of go test, shows no sign of that. The signs are:
+//
+//   - the name of a variable that is in shell, and not in seen, the variables of the tests
+//   - a missing file whose path starts with that of the module, as one from runtime.Caller does under -trimpath
+func testAdvice(printed, module string, shell, seen []string) string {
+	// With -json, or in a quoted string, a name can follow an escaped tab or newline.
+	printed = strings.NewReplacer(`\n`, "\n", `\t`, "\t").Replace(printed)
+
+	// go sets PWD for each test, and a shell sets _ to the command that it runs.
+	known := map[string]bool{"PWD": true, "_": true}
+
+	for _, v := range seen {
+		name, _, _ := strings.Cut(v, "=")
+		known[name] = true
+	}
+
+	words := map[string]bool{}
+	for _, word := range regexp.MustCompile(`\w+`).FindAllString(printed, -1) {
+		words[word] = true
+	}
+
+	var hidden, advice []string
+
+	for _, v := range shell {
+		if name, _, _ := strings.Cut(v, "="); words[name] && !known[name] {
+			hidden = append(hidden, name)
+		}
+	}
+
+	if len(hidden) > 0 {
+		slices.Sort(hidden)
+		advice = append(advice, fmt.Sprintf("jig: tests do not see %s of your shell. Set what they need under "+
+			"[env] in mise.toml.", strings.Join(hidden, ", ")))
+	}
+
+	missing := regexp.MustCompile(`(?m)(^|[\s"'(])` + regexp.QuoteMeta(module) + `/[^\n:]*: no such file or directory`)
+	if missing.MatchString(printed) {
+		advice = append(advice, "jig: paths from runtime.Caller are not on disk. "+
+			"Find files from the test's working directory.")
+	}
+
+	return strings.Join(advice, "\n")
 }

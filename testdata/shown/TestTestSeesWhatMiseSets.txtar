@@ -7,6 +7,5 @@ FAIL
 FAIL	example.com/shop	0.00s
 FAIL
 
-jig: tests see only a few of the variables that are set here. Set another that they need under [env] in mise.toml.
-And the paths that runtime.Caller gives are not on disk, so tests have to find files from their working directory.
+jig: tests do not see SHOP_DB of your shell. Set what they need under [env] in mise.toml.
 jig: these found a problem: go test.

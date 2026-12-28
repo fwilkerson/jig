@@ -13,7 +13,5 @@ func parse() { os.WriteFile("x", nil, 0o600) }
                            ^
 README.md:3:18: [MD057] Relative link 'prices.md' does not exist
 
-jig: tests see only a few of the variables that are set here. Set another that they need under [env] in mise.toml.
-And the paths that runtime.Caller gives are not on disk, so tests have to find files from their working directory.
 Run go tool jig fix to fix what a tool can.
 jig: these found a problem: go test, jig sort, golangci-lint, rumdl.

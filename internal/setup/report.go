@@ -33,17 +33,18 @@ const (
 var place = regexp.MustCompile(`(?m)^(\s*)([^\s:]+\.\w+:\d+(?::\d+)?)`)
 
 // check is one of the checks that Check runs. Since they run at the same time, passes gets a copy of the project whose
-// out takes only what this check prints.
+// out takes only what this check prints. advice is what to do about the problems that it found, where what it prints
+// does not say.
 type check struct {
 	name   string
-	advice string // what to do about a failure, where what the check prints does not say
-	passes func(project) bool
+	passes func(project) (passed bool, advice string)
 }
 
 type result struct {
 	check
 
 	passed  bool
+	advice  string
 	printed []byte
 	took    time.Duration
 }
@@ -143,8 +144,8 @@ func (p project) runTogether(checks []check, ended func(result)) []result {
 			own.out = &printed
 
 			start := time.Now()
-			passed := c.passes(own)
-			results[i] = result{c, passed, printed.Bytes(), time.Since(start)}
+			passed, advice := c.passes(own)
+			results[i] = result{c, passed, advice, printed.Bytes(), time.Since(start)}
 
 			mu.Lock()
 			defer mu.Unlock()
