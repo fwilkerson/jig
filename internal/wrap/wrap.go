@@ -1,4 +1,4 @@
-// Package wrap fills long paragraphs in the comments of Go code anew, as rumdl does in Markdown. [Comments] says which.
+// Package wrap wraps long paragraphs in the comments of Go code, as rumdl does in Markdown. [Comments] says which.
 package wrap
 
 import (
@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 )
 
-// Comments returns src with each paragraph of a // comment filled anew that has a line over 120 columns. It leaves out
+// Comments returns src with each paragraph of a // comment wrapped where it has a line over 120 columns. It leaves out
 // what it cannot wrap without a change to what the comment says:
 //
 //   - a comment behind code, one between /* and */, and the C code above import "C"
@@ -36,7 +36,7 @@ func Comments(src []byte) ([]byte, error) {
 
 	offset := fset.File(f.FileStart).Offset
 
-	var wrapped []byte
+	var result []byte
 
 	copied := 0
 
@@ -45,7 +45,7 @@ func Comments(src []byte) ([]byte, error) {
 		indent := string(src[bytes.LastIndexByte(src[:start], '\n')+1 : start])
 
 		isBlock := func(c *ast.Comment) bool { return strings.HasPrefix(c.Text, "/*") }
-		if strings.TrimSpace(indent) != "" || slices.ContainsFunc(group.List, isBlock) || isC(f, group) {
+		if strings.TrimSpace(indent) != "" || slices.ContainsFunc(group.List, isBlock) || isCgoPreamble(f, group) {
 			continue
 		}
 
@@ -54,14 +54,14 @@ func Comments(src []byte) ([]byte, error) {
 			lines = append(lines, indent+c.Text)
 		}
 
-		filled := strings.Join(fillLong(lines, indent), "\n")
+		wrapped := strings.Join(wrapLong(lines, indent), "\n")
 
-		wrapped = append(wrapped, src[copied:start]...)
-		wrapped = append(wrapped, strings.TrimPrefix(filled, indent)...)
+		result = append(result, src[copied:start]...)
+		result = append(result, strings.TrimPrefix(wrapped, indent)...)
 		copied = end
 	}
 
-	return append(wrapped, src[copied:]...), nil
+	return append(result, src[copied:]...), nil
 }
 
 // maxColumns and tab are as lll has them in jig's config of golangci-lint.
@@ -80,15 +80,15 @@ var (
 	fixedText = regexp.MustCompile(`^#+ |^\[[^\]]+\]: |^\||\|$|^[-=+:| ]+$|[^.?!:)]  |\t|[{}\\]$|:=`)
 )
 
-// A paragraph is a run of lines in a comment that can be filled anew.
+// A paragraph is a run of lines in a comment that can be wrapped as one.
 type paragraph struct {
 	end         int    // the index of the line after it
 	first, rest string // what its first line and the others start with
 	text        []string
 }
 
-// fill returns the lines of p, each with as many words as fit. It returns nil if a word does not fit.
-func (p paragraph) fill() []string {
+// wrap returns the lines of p, each with as many words as fit. It returns nil if a word does not fit.
+func (p paragraph) wrap() []string {
 	var words []string
 
 	for word := range strings.SplitSeq(strings.Join(p.text, " "), " ") {
@@ -125,19 +125,19 @@ func (p paragraph) fill() []string {
 		}
 	}
 
-	var filled []string
+	var wrapped []string
 
 	start = p.first
 	for _, line := range lines {
-		filled = append(filled, start+strings.Join(line, " "))
+		wrapped = append(wrapped, start+strings.Join(line, " "))
 		start = p.rest
 	}
 
-	if slices.ContainsFunc(filled, tooLong) {
+	if slices.ContainsFunc(wrapped, tooLong) {
 		return nil
 	}
 
-	return filled
+	return wrapped
 }
 
 // docWords returns the words that go doc shows for a comment, without the markers of lists, which it can change.
@@ -152,30 +152,8 @@ func docWords(lines []string) []string {
 	return slices.DeleteFunc(strings.Fields(string(shown)), marker.MatchString)
 }
 
-// fillLong returns the lines of a comment with each paragraph filled anew that has a line over the limit.
-func fillLong(lines []string, indent string) []string {
-	filled := slices.Clone(lines)
-
-	// From the last to the first, so that the index of each stays right.
-	for _, p := range slices.Backward(paragraphs(lines, indent)) {
-		start := p.end - len(p.text)
-		if !slices.ContainsFunc(lines[start:p.end], tooLong) || slices.ContainsFunc(p.text, fixedText.MatchString) {
-			continue
-		}
-
-		if text := p.fill(); text != nil {
-			next := slices.Concat(filled[:start], text, filled[p.end:])
-			if slices.Equal(docWords(next), docWords(filled)) {
-				filled = next
-			}
-		}
-	}
-
-	return filled
-}
-
-// isC reports whether group is the C code that cgo reads above import "C".
-func isC(f *ast.File, group *ast.CommentGroup) bool {
+// isCgoPreamble reports whether group is the C code that cgo reads above import "C".
+func isCgoPreamble(f *ast.File, group *ast.CommentGroup) bool {
 	return slices.ContainsFunc(f.Decls, func(decl ast.Decl) bool {
 		imports, ok := decl.(*ast.GenDecl)
 
@@ -242,4 +220,26 @@ func paragraphs(lines []string, indent string) []paragraph {
 // tooLong counts columns as lll does.
 func tooLong(line string) bool {
 	return utf8.RuneCountInString(strings.ReplaceAll(line, "\t", tab)) > maxColumns
+}
+
+// wrapLong returns the lines of a comment with each paragraph wrapped that has a line over the limit.
+func wrapLong(lines []string, indent string) []string {
+	wrapped := slices.Clone(lines)
+
+	// From the last to the first, so that the index of each stays right.
+	for _, p := range slices.Backward(paragraphs(lines, indent)) {
+		start := p.end - len(p.text)
+		if !slices.ContainsFunc(lines[start:p.end], tooLong) || slices.ContainsFunc(p.text, fixedText.MatchString) {
+			continue
+		}
+
+		if text := p.wrap(); text != nil {
+			next := slices.Concat(wrapped[:start], text, wrapped[p.end:])
+			if slices.Equal(docWords(next), docWords(wrapped)) {
+				wrapped = next
+			}
+		}
+	}
+
+	return wrapped
 }

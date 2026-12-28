@@ -95,7 +95,7 @@ where a person or an agent has to decide, such as at an error that the code igno
 It also stops where it would have to fix a file that is only partly staged, since the fix could move the rest to the
 wrong place. Nothing changes then, and the output says what to do.
 
-In Go code, it fills a paragraph of a comment anew where a line is over 120 columns. It leaves a long line of code, or a
+In Go code, it wraps a paragraph of a comment where a line is over 120 columns. It leaves a long line of code, or a
 long comment behind code, to you. `go doc github.com/fwilkerson/jig` says what else it does not wrap.
 
 `mise run fix` fixes the whole repository, or the files you name.

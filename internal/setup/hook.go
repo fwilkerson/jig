@@ -110,7 +110,8 @@ func (p project) stage(files []string) error {
 	}
 
 	kept := p.path(filepath.Join(filepath.Dir(index), "index.lock"))
-	// Someone who set GIT_INDEX_FILE has it elsewhere, and git add would leave a new index.lock that blocks git.
+	// If the developer ran git commit with a GIT_INDEX_FILE of their own, the lock is beside that file. git add would
+	// then create an index.lock here, which blocks git.
 	if _, err := os.Stat(kept); err != nil {
 		return fmt.Errorf("fixed %s, but could not stage that for after the commit. "+
 			"Run the same git commit again: %w", strings.Join(files, ", "), err)

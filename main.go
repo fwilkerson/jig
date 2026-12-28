@@ -112,7 +112,7 @@
 //
 // # Long comments
 //
-// jig fix and the hook fill a paragraph of a // comment anew where one of its lines is over 120 columns. A paragraph
+// jig fix and the hook wrap a paragraph of a // comment where one of its lines is over 120 columns. A paragraph
 // without such a line stays as it was written. A list keeps its form, and go doc shows the same text.
 //
 // These stay as they are, and golangci-lint then finds the long line:

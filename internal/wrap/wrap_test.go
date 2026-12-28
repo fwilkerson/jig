@@ -12,7 +12,7 @@ func TestComments(t *testing.T) {
 	words := func(n int) string { return strings.TrimSpace(strings.Repeat("word ", n)) }
 
 	for name, tc := range map[string]struct{ src, want string }{
-		"a paragraph is filled anew, and the others stay": {
+		"a paragraph is wrapped, and the others stay": {
 			src:  "// Short\n// lines.\n//\n// " + words(24) + "\n// more words\n//\n// Short\n// lines.\nvar a int\n",
 			want: "// Short\n// lines.\n//\n// " + words(23) + "\n// word more words\n//\n// Short\n// lines.\nvar a int\n",
 		},
