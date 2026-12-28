@@ -39,11 +39,10 @@ Most code is fine, and to find nothing is a good answer. Leave alone what you ar
 
 ## What to look at
 
-You were given this. It starts with a range of commits or the directory of a package, and what follows is not for you:
+Look at this range of commits, or at the package in this directory: $target
 
-> $ARGUMENTS
-
-These are the private functions with one caller there. The list is where to look, and never a finding by itself:
+A comma after it is not part of it. These are the private functions with one caller there. The list is where to look,
+and never a finding by itself:
 
 ```!
 go tool jig once $target

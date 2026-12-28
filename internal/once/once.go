@@ -39,8 +39,8 @@ type use struct {
 	isCall bool
 }
 
-// Changed returns the functions that a change adds or touches, by file and line. A function that only moved is not
-// touched. revs is one of these, as git diff takes them:
+// Changed returns the private functions with one caller that a change adds or touches, by file and line. A function
+// that only moved is not touched. revs is one of these, as git diff takes them:
 //
 //	main...HEAD    what HEAD changed since it left main
 //	main..HEAD     what differs between main and HEAD
@@ -51,13 +51,13 @@ func Changed(revs string) ([]Function, error) {
 	base, end, isRange := strings.Cut(revs, "..")
 	end, sinceFork := strings.CutPrefix(end, ".")
 
-	base, err := commit(base)
+	base, err := commitHash(base)
 	if err != nil {
 		return nil, err
 	}
 
 	if isRange {
-		if end, err = commit(end); err != nil {
+		if end, err = commitHash(end); err != nil {
 			return nil, err
 		}
 
@@ -90,11 +90,17 @@ func Changed(revs string) ([]Function, error) {
 
 	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
 	for pair := range slices.Chunk(fields, 2) {
-		if len(pair) < 2 || !isCode(pair[1]) {
+		if len(pair) < 2 { // git listed no file
 			continue
 		}
 
 		status, path := pair[0], pair[1]
+
+		// go build ./... reads no test, and nothing in a directory such as testdata.
+		if isTest(path) || slices.ContainsFunc(strings.Split(path, "/"), order.Skips) {
+			continue
+		}
+
 		if status != "D" {
 			paths = append(paths, path)
 		}
@@ -115,12 +121,12 @@ func Changed(revs string) ([]Function, error) {
 		}
 	}
 
-	return find(paths, before)
+	return calledOnce(paths, before)
 }
 
-// In returns the functions of the package in dir, by file and line.
+// In returns the private functions with one caller in the package in dir, by file and line.
 func In(dir string) ([]Function, error) {
-	return find(slices.DeleteFunc(order.Files(dir, "*.go"), isTest), nil)
+	return calledOnce(slices.DeleteFunc(order.Files(dir, "*.go"), isTest), nil)
 }
 
 // calledName returns total for total(items), cart.total(items) and total[int](items).
@@ -144,19 +150,9 @@ func calledName(call *ast.CallExpr) *ast.Ident {
 	return nil
 }
 
-// commit returns the hash of the commit that rev names, or of HEAD if rev is empty.
-func commit(rev string) (string, error) {
-	out, err := exec.Command("git", "rev-parse", "--verify", "--quiet", "--end-of-options",
-		cmp.Or(rev, "HEAD")+"^{commit}").Output()
-	if err != nil {
-		return "", fmt.Errorf("%q is neither a directory nor a commit of this repository", rev)
-	}
-
-	return strings.TrimSpace(string(out)), nil
-}
-
-// find returns the functions in the files at paths, apart from those whose text is in known.
-func find(paths []string, known map[string]bool) ([]Function, error) {
+// calledOnce returns the private functions with one call that the files at paths declare, by file and line. It leaves
+// out those whose source is in known.
+func calledOnce(paths []string, known map[string]bool) ([]Function, error) {
 	root, err := os.Getwd()
 	if err != nil {
 		return nil, err
@@ -239,6 +235,17 @@ func find(paths []string, known map[string]bool) ([]Function, error) {
 	return found, nil
 }
 
+// commitHash returns the hash of the commit that rev names, or of HEAD if rev is empty.
+func commitHash(rev string) (string, error) {
+	out, err := exec.Command("git", "rev-parse", "--verify", "--quiet", "--end-of-options",
+		cmp.Or(rev, "HEAD")+"^{commit}").Output()
+	if err != nil {
+		return "", fmt.Errorf("%q is neither a directory nor a commit of this repository", rev)
+	}
+
+	return strings.TrimSpace(string(out)), nil
+}
+
 func git(args ...string) (string, error) {
 	var stderr strings.Builder
 
@@ -251,11 +258,6 @@ func git(args ...string) (string, error) {
 	}
 
 	return string(out), nil
-}
-
-// isCode reports whether path, with slashes, is a Go file that go build ./... may read.
-func isCode(path string) bool {
-	return !isTest(path) && !slices.ContainsFunc(strings.Split(path, "/"), order.Skips)
 }
 
 func isTest(path string) bool { return strings.HasSuffix(path, "_test.go") }
