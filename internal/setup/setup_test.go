@@ -2,6 +2,7 @@ package setup
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -122,5 +123,47 @@ func TestProjectsOwnLefthookOutputStays(t *testing.T) {
 				t.Errorf("jig's file sets output = %t, want %t:\n%s", silent, !tc.stays, config[lefthookConfig])
 			}
 		})
+	}
+}
+
+// It asks the real mise, whose names for what it prints jig has to match.
+func TestTodoNamesWhatTakesThePlaceOfJigs(t *testing.T) {
+	t.Parallel()
+
+	if _, err := exec.LookPath("mise"); err != nil {
+		t.Skip("mise is not on PATH")
+	}
+
+	p := project{root: t.TempDir()}
+
+	for file, text := range map[string]string{
+		miseConfig:  "[tools]\nrumdl = \"0.4.2\"\n\n[tasks.check]\nrun = \"go tool jig check\"\n",
+		"mise.toml": "[tools]\nrumdl = \"0.4.1\"\n\n[tasks.check]\nrun = \"make\"\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(p.path(file)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(p.path(file), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	_, tasks, err := p.taskTodo()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	versions, err := p.versionTodo()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := strings.Join(append(tasks, versions...), "\n")
+	want := "mise.toml has a task named check, which hides jig's. Rename it, or go on running jig's with go tool jig " +
+		"check.\nmise.toml has rumdl 0.4.1, and jig's config is for 0.4.2. Take it out there, or some checks may fail."
+
+	if got != want {
+		t.Errorf("jig init says to do\n%s\nwant\n%s", got, want)
 	}
 }
