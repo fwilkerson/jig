@@ -404,9 +404,9 @@ var zero = line{}
 
 const half = 2 // It stays below zero, as it was written.
 
-type kind int
+type unit int
 
-const gift kind = 1
+const gram unit = 1
 
 type line struct{ price int }
 
@@ -448,7 +448,7 @@ func Checkout(c *Cart) error { return nil }
 
 var zero = line{}
 
-const gift kind = 1
+const gram unit = 1
 
 const ( // The constants of a type stay under it, the private ones too.
 	Open State = iota
@@ -500,7 +500,7 @@ func (l line) String() string { return "" }
 // NewCart is a constructor.
 func NewCart() *Cart { return &Cart{} }
 
-type kind int
+type unit int
 `
 
 type orderCase struct {
