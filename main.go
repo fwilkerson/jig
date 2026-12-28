@@ -2,7 +2,7 @@
 // rest is right. It brings the config of golangci-lint, rumdl, lefthook and mise, and adds what they lack: an order of
 // declarations, and a list of the messages that a program shows its users.
 //
-//	$ go run github.com/fwilkerson/jig@latest init
+//	$ GOTOOLCHAIN=auto go run github.com/fwilkerson/jig@latest init
 //	$ mise run check
 //
 // # Commands

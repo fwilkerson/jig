@@ -20,7 +20,7 @@ func TestTry(t *testing.T) {
 	} {
 		dir := t.TempDir()
 
-		err := try(dir, "v0.5.0", func(string, ...string) error {
+		err := try(dir, "v0.5.0", "go run "+jig+"@latest init\n", func(string, ...string) error {
 			if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(tc.main), 0o600); err != nil {
 				return err
 			}

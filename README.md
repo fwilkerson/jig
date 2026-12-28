@@ -21,18 +21,21 @@ a file, and how it works below. `go doc github.com/fwilkerson/jig` states it, an
 
 ## Set a project up
 
-You need macOS or Linux, Go 1.27.5 or later, and [mise](https://mise.jdx.dev), which installs the other tools. Run this
-at the root of a git repository that is a Go module:
+You need macOS or Linux, Go 1.21 or later, and [mise](https://mise.jdx.dev), which installs the other tools. Run this at
+the root of a git repository that is a Go module:
 
 ```sh
-go run github.com/fwilkerson/jig@latest init
+GOTOOLCHAIN=auto go run github.com/fwilkerson/jig@latest init
 mise run check
 ```
 
 `jig init` lists each file it wrote and what is left for you to do. It changes no config of your own. Commit the files.
 
-To upgrade jig, run the same command again. It moves `go.mod` to the new version too. Where something else raised the
-version in `go.mod`, such as a bot, run `go tool jig init`. `jig check` fails until you do.
+To upgrade jig, run the same command again. It moves `go.mod` to the new version too. Run it also where something else
+raised the version of jig in `go.mod`, such as a bot. `jig check` fails until you do.
+
+A new jig may need a newer Go than your project has. `GOTOOLCHAIN=auto` has Go fetch that for this one command, also
+where your own setting is `local`. `jig init` then gives the project that Go, in `go.mod` and through mise.
 
 Each new clone needs the git hook, so run `go tool jig init` once there. Apart from GoLand's setting, if you
 use that, and the skill `legible`, if git ignores it, it writes nothing else.
