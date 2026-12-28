@@ -15,8 +15,8 @@ delete one that the code now holds or that no longer matters. This is no log, an
   approved. Then tell them what landed. What goes beyond that, or needs their taste, is theirs to accept, and so is any
   change to the text of `/legible`. (2026-12-28)
 - **Their time is scarce.** Settle what you can, and bring them results, surprises and questions of taste. Never write
-  only to say that nothing changed or that they are not needed. Judging a
-  batch of functions takes them long, so ask for no more of those. (2026-12-28)
+  only to say that nothing changed or that they are not needed. Judging a batch of functions takes them long, so ask for
+  no more of those. (2026-12-28)
 - **Think about how long each gate takes, and keep a limit on it.** It decides how fast agents get through their work. A
   busy machine makes the time swing, so go by several runs. The board shows them. (2026-12-28)
 - **A program tells who reads it, and prints for them.** Agents run ours most often, and get brief output without
@@ -32,8 +32,9 @@ delete one that the code now holds or that no longer matters. This is no log, an
   code goes into jig, which is public. (2026-12-28)
 - kiln's coordinator installs a new kiln only while no project has a job open. Say when jig has none, and start none
   until it is installed. Then run `kiln init`, commit what it wrote, and restart the board. (2026-12-28)
-- To release, write the notes in a file outside of git, and run `go tool jig release <version> <file>` on main. Then
-  tell kiln's coordinator. (2026-12-28)
+- To release, write the notes in a file outside of git, and run `go tool jig release <version> <file>` on main. Where
+  the developer has changes there that are not committed, do it in a clean clone whose origin is GitHub. Then tell
+  kiln's coordinator. (2026-12-28)
 - Give a spec whose build tries things with paid sessions a limit in dollars. One without cost $45. (2026-12-28)
 - Before you change the text of `/legible`, try it beside the present one on tests 1 to 4 of its spec, which
   `git show cd53ca0~1:.kiln/specs/code-smells.md` prints. One round costs about $4 for each text. (2026-12-28)
@@ -41,12 +42,12 @@ delete one that the code now holds or that no longer matters. This is no log, an
 
 ## Open
 
-- **`/legible` is on trial in jig's jobs, and next in kiln.** Collect what it raised, what the sessions refused, and
-  what it cost. Then ask the developer whether kiln should require it, for which kiln's coordinator builds a list of
-  reviews, and whether `jig init` brings it to other projects. So far: 12 finds in jig's old code for
-  $2.20 in all, and 11 in four everyday jobs, at $0.11 to $0.25 for a look. Those jobs ran it because `CLAUDE.md` asks
-  for it. No session has refused a find. kiln's coordinator tries it on kiln's old code after a refactoring there.
-  (2026-12-28)
+- **`/legible` has shown its worth, and the developer decides where it runs next.** Ask them whether kiln should require
+  it, for which kiln's coordinator builds a list of reviews, and whether `jig init` brings it to other projects. In
+  jig's old code it found 12 things for $2.20, and in six everyday jobs 17, at $0.11 to $0.25 for a look. In kiln's 28
+  packages it found 142 for $13.60, of which 141 were right to fix. (2026-12-28)
+- Its proposals are weaker than its finds: in kiln, 3 were wrong as written. Writing a function in place also dropped an
+  effect once. A line that this must keep each effect may help. (2026-12-28)
 - If names still come out too long, or it raises the name of a test, try "two to four words" in its text, with more for
   tests. The developer calls that a decent start. (2026-12-28)
 - A project may want its own fix in jig's commit hook. Build that once a second one does. (2026-12-28)
