@@ -19,6 +19,8 @@ delete one that the code now holds or that no longer matters. This is no log, an
   batch of functions takes them long, so ask for no more of those. (2026-12-28)
 - **Think about how long each gate takes, and keep a limit on it.** It decides how fast agents get through their work. A
   busy machine makes the time swing, so go by several runs. The board shows them. (2026-12-28)
+- **Agents and kiln run our programs far more often than the developer, so print for them**: no colour, and nothing
+  that the reader does not need. Small savings of time and tokens add up. (2026-12-28)
 - **They read code in GoLand**, and look at git and databases there too, for as long as their subscription runs.
   (2026-12-28)
 - **Challenge them, and expect the same.** Much of this is subjective, and they do not mind a debate. (2026-12-27)
@@ -41,8 +43,8 @@ delete one that the code now holds or that no longer matters. This is no log, an
 - **`/legible` is on trial in jig's jobs, and next in kiln.** Collect what it raised, what the sessions refused, and
   what it cost. Then ask the developer whether kiln should require it, for which kiln's coordinator builds a list of
   reviews, and whether `jig init` brings it to other projects. So far: 12 finds in jig's old code for
-  $2.20 in all, and 3 and none in two everyday jobs, at $0.20 to $0.25 for a look. Both jobs ran it because `CLAUDE.md`
-  asks for it. No session has refused a find. kiln's coordinator tries it on kiln's old code after a refactoring there.
+  $2.20 in all, and 4 in three everyday jobs, at $0.11 to $0.25 for a look. Those jobs ran it because `CLAUDE.md` asks
+  for it. No session has refused a find. kiln's coordinator tries it on kiln's old code after a refactoring there.
   (2026-12-28)
 - If names still come out too long, or it raises the name of a test, try "two to four words" in its text, with more for
   tests. The developer calls that a decent start. (2026-12-28)

@@ -9,10 +9,10 @@ Other modules require this one. A change to an exported name, a flag or an outpu
 Where the session has an `LSP` tool, prefer it to text search for a definition, references or implementations in Go
 code.
 
-The gate, `mise run check`, takes at most 5 seconds after a change to any package, and `jig check` at most 1 where
-nothing changed. Agents run both again and again, and each project that uses jig pays for the second, so their time
-decides how fast work gets done. Go by the median of several runs on a quiet machine. The gate itself never fails for
-its time. A test or a check has to be worth its time, so measure before you add one.
+The gate, `mise run check`, takes at most 5 seconds after a change to any package. Where nothing changed, `jig check`
+adds at most 1 to what `go test` takes in a project. Agents run both again and again, and each project that uses jig
+pays for the second, so their time decides how fast work gets done. Go by the median of several runs on a quiet machine.
+The gate itself never fails for its time. A test or a check has to be worth its time, so measure before you add one.
 
 A test keeps its state to itself, so that it can run alone and beside others.
 
