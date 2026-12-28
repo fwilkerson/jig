@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -48,7 +49,7 @@ func TestReleaseFiles(t *testing.T) {
 
 	// The build fails if it sees more than the tag, and leaves a folder that only a chmod lets anyone delete.
 	s.write("build.sh", "#!/bin/sh\necho \"build $1\" >>\"$FAKE_GITHUB/log\"\n"+
-		"rm \"$FAKE_GITHUB/end build\" 2>/dev/null && kill -TERM \"$(cat \"$FAKE_GITHUB/jig\")\" && sleep 9\n"+
+		endsJig("build")+
 		"test \"$(git describe --dirty) $(git status --short --ignored)\" = \"$1 \" || exit 1\n"+
 		"mkdir cache && touch cache/mod && chmod 500 cache\n"+
 		"cat \"$FAKE_GITHUB/broken build\" 2>/dev/null && exit 1\necho arm >\"$2/shop_arm64\"\necho amd >\"$2/shop_amd64\"\n")
@@ -76,6 +77,7 @@ func TestReleaseFiles(t *testing.T) {
 
 	s.setGitHub("end build", "now")
 	release("someone ends the build", true, "someone ended the command", "push refs/heads/main", "gh runs", "build v0.5.0")
+	s.leftNoProcess()
 
 	if got := s.tags(); got != tags {
 		t.Errorf("the tags are %s after someone ended the build, want %s", got, tags)
@@ -112,6 +114,11 @@ func TestReleaseGoesOn(t *testing.T) {
 		s.write("cart.go", "package shop\n\n// "+what+"\n")
 		s.git("commit", "-q", "-a", "-m", what)
 	}
+
+	s.setGitHub("end push", "now")
+	s.release("someone ends it while a hook runs", true, "stopped at push main: ")
+	s.did("push refs/heads/main")
+	s.leftNoProcess()
 
 	s.setGitHub("interrupt", "")
 	s.release("someone ends it while CI runs", true, "stopped at CI: ")
@@ -262,6 +269,22 @@ func (s shop) endCI(conclusion string) {
 		`"status": "completed", "conclusion": "`+conclusion+`", "html_url": "https://github.com/ada/shop/actions/runs/1"}]}`)
 }
 
+// leftNoProcess checks that the process that [endsJig] started has ended.
+func (s shop) leftNoProcess() {
+	s.Helper()
+
+	text, _ := os.ReadFile(filepath.Join(s.github, "process"))
+
+	pid, err := strconv.Atoi(strings.TrimSpace(string(text)))
+	if err != nil {
+		s.Fatalf("nothing ended jig: %v", err)
+	}
+
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		s.Errorf("jig release left the process %d behind (%v)", pid, err)
+	}
+}
+
 // pushFromElsewhere has the remote get a commit that this clone does not know.
 func (s shop) pushFromElsewhere() {
 	s.Helper()
@@ -312,6 +335,13 @@ func (s shop) tags() string {
 	return strings.Join(files, ", ")
 }
 
+// endsJig returns a line of a shell script that ends jig once the test has set the file "end <at>" for the fake gh. The
+// script waits for a process that it started, which ignores a SIGINT, as each one that a shell starts with & does.
+func endsJig(at string) string {
+	return "rm \"$FAKE_GITHUB/end " + at + "\" 2>/dev/null && { sleep 9 & echo $! >\"$FAKE_GITHUB/process\"; " +
+		"kill -TERM \"$(cat \"$FAKE_GITHUB/jig\")\"; wait; }\n"
+}
+
 // fakeGitHub is what gh does in a test, as the files in its directory say.
 func fakeGitHub(args []string) {
 	dir := os.Getenv("FAKE_GITHUB")
@@ -349,7 +379,7 @@ func fakeGitHub(args []string) {
 
 		fmt.Print(list)
 
-		// The build of a test ends jig by this.
+		// A script of a test ends jig by this.
 		if err := os.WriteFile(filepath.Join(dir, "jig"), []byte(strconv.Itoa(os.Getppid())), 0o600); err != nil {
 			fail(err.Error())
 		}
@@ -430,7 +460,7 @@ func newShop(t *testing.T) shop {
 	s.git("commit", "-q", "-a", "-m", "limit the cart")
 	s.write("notes.md", notes)
 	s.write(".git/hooks/pre-push", "#!/bin/sh\nwhile read -r _ _ ref _; do\n\techo \"push $ref\" >>\"$FAKE_GITHUB/log\"\n"+
-		"\tcase $ref in refs/tags/*) cat \"$FAKE_GITHUB/refuse\" 2>/dev/null && exit 1 ;; esac\ndone\nexit 0\n")
+		"\tcase $ref in refs/tags/*) cat \"$FAKE_GITHUB/refuse\" 2>/dev/null && exit 1 ;; esac\ndone\n"+endsJig("push")+"exit 0\n")
 
 	return s
 }

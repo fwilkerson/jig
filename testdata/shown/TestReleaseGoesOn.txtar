@@ -1,4 +1,7 @@
 TestReleaseGoesOn shows each state below. go test writes this file again on each run.
+-- someone ends it while a hook runs --
+$ go tool jig release v0.5.0 notes.md
+jig: stopped at push main: someone ended the command. To go on, run it again
 -- someone ends it while CI runs --
 $ go tool jig release v0.5.0 notes.md
 jig: stopped at CI: someone ended the command. To go on, run it again

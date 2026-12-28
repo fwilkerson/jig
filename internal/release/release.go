@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/mod/modfile"
@@ -126,6 +127,9 @@ const (
 	branch = "main"
 
 	again = "Then run the same command again"
+
+	// grace is how long a command has to end after a SIGTERM, and how long what it leaves behind may hold its output.
+	grace = 5 * time.Second
 
 	// misread holds what means something else to gh in the path of a file.
 	misread = "#*?["
@@ -279,12 +283,21 @@ func (r *release) checkVersion(refs map[string]string) error {
 // checkoutDir returns the folder of the clean checkout in which the build runs.
 func (r *release) checkoutDir() string { return filepath.Join(r.buildDir, "checkout") }
 
+// command returns a command that ends with all that it started, such as a hook of git, when ctx does.
 func (r *release) command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = r.root
-	// A command may have started others, as git does with a hook, and has to end them.
-	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
-	cmd.WaitDelay = 5 * time.Second
+	cmd.WaitDelay = grace
+
+	if name != "mise" && hasTerminal() {
+		// git and gh may ask for a passphrase there, so they stay in its session. A Ctrl-C reaches what they started
+		// without jig. What ignores that can hold their output open for as long as grace.
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	} else {
+		// As the leader of a session, mise puts no task in a group of its own, so one signal reaches all processes.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		cmd.Cancel = func() error { return endGroup(cmd.Process.Pid) }
+	}
 
 	if name == "gh" && r.gitHubRepo != "" {
 		cmd.Env = append(cmd.Environ(), "GH_REPO="+r.gitHubRepo) // it might pick another remote than origin
@@ -606,6 +619,22 @@ func combined(cmd *exec.Cmd) (string, error) {
 	return string(out), err
 }
 
+// endGroup ends each process in the group of leader, and returns once none is left. It kills those that go on for
+// longer than [grace].
+func endGroup(leader int) error {
+	if errors.Is(syscall.Kill(-leader, syscall.SIGTERM), syscall.ESRCH) {
+		return os.ErrProcessDone
+	}
+
+	for end := time.Now().Add(grace); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		if errors.Is(syscall.Kill(-leader, 0), syscall.ESRCH) {
+			return nil
+		}
+	}
+
+	return syscall.Kill(-leader, syscall.SIGKILL)
+}
+
 // filesToUpload returns the path of each file in the folder that [BuildTask] filled. It fails on what gh or GitHub
 // would refuse only once the tag is out.
 func filesToUpload(folder string) ([]string, error) {
@@ -658,6 +687,18 @@ func gitHubRepo(remoteURL string) string {
 	}
 
 	return ""
+}
+
+// hasTerminal reports whether jig runs at a terminal, where a command can ask the developer something.
+func hasTerminal() bool {
+	terminal, err := os.Open("/dev/tty")
+	if err != nil {
+		return false
+	}
+
+	_ = terminal.Close()
+
+	return true
 }
 
 // isVersion reports whether v is written as vX.Y.Z.

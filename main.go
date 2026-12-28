@@ -231,6 +231,9 @@
 // Where a step fails, it says why and what to do, and exits with 1. The same command then goes on from there: it looks
 // at what is on the remote and on GitHub, and does only what is missing. It always runs try-release.
 //
+// If someone ends jig release, each process of a task gets a SIGTERM, and is killed if it still runs 5 seconds later. A
+// task has no terminal, so it cannot ask for anything there.
+//
 // Before the first step, it checks all that it can: the branch, changes that are not committed, commits that main
 // lacks, the version, the notes and the login of gh. It never moves or deletes a tag or a release that is out. If the
 // build or the push of a new tag fails, it deletes the tag in the clone, so that the tag can go on the commit that

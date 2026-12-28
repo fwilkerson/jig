@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/fwilkerson/jig/capture"
@@ -607,6 +608,7 @@ func (r repo) jig(args ...string) (string, error) {
 
 	cmd := r.command(self, args...)
 	cmd.Env = append(cmd.Environ(), "RUN_JIG=1")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // there is no terminal, wherever the tests run
 	out, err := cmd.CombinedOutput()
 
 	return string(out), err
