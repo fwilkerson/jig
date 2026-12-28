@@ -187,7 +187,7 @@ func Sort(path string, src []byte) ([]byte, *Problem, error) {
 	for i, d := range decls {
 		below := slices.IndexFunc(decls[:i], func(prev declaration) bool { return comparePlaces(d, prev) < 0 })
 		if below >= 0 {
-			msg := fmt.Sprintf(outOfOrder, title(d.decl), title(decls[below].decl))
+			msg := fmt.Sprintf(outOfOrder, displayName(d.decl), displayName(decls[below].decl))
 			problem = &Problem{Line: f.line(d.decl.Pos()), Msg: msg, Fixed: true}
 
 			break
@@ -254,6 +254,28 @@ func comparePlaces(d, e declaration) int {
 		cmp.Compare(p.name, q.name))
 }
 
+// displayName returns what a message calls decl, such as Cart.Add. If decl has no name to go by, its keyword helps the
+// developer find it, as in "func _ is out of order".
+func displayName(decl ast.Decl) string {
+	keyword, name := "func", ""
+
+	switch decl := decl.(type) {
+	case *ast.GenDecl:
+		keyword, name = decl.Tok.String(), firstName(decl)
+	case *ast.FuncDecl:
+		name = decl.Name.Name
+		if t := firstTypeName(decl.Recv); t != "" {
+			name = t + "." + name
+		}
+	}
+
+	if name == "" || name == "_" {
+		return strings.TrimSpace(keyword + " " + name)
+	}
+
+	return name
+}
+
 func firstName(block *ast.GenDecl) string {
 	if len(block.Specs) == 0 {
 		return ""
@@ -311,25 +333,4 @@ func runsAsTest(name string) bool {
 	}
 
 	return false
-}
-
-// "func _ is out of order" says more than "_ is out of order".
-func title(decl ast.Decl) string {
-	keyword, name := "func", ""
-
-	switch decl := decl.(type) {
-	case *ast.GenDecl:
-		keyword, name = decl.Tok.String(), firstName(decl)
-	case *ast.FuncDecl:
-		name = decl.Name.Name
-		if t := firstTypeName(decl.Recv); t != "" {
-			name = t + "." + name
-		}
-	}
-
-	if name == "" || name == "_" {
-		return strings.TrimSpace(keyword + " " + name)
-	}
-
-	return name
 }
