@@ -34,12 +34,12 @@ use that, it writes nothing else.
 
 ## See problems in your editor
 
-If the project is open in GoLand, so that it has a directory `.idea`, `jig init` has GoLand run jig's linters as you
-type. It changes `.idea/golinter.xml` only while that names another config or none, so you can turn on "Only fast
-linters" there afterwards. If you open the project in GoLand later, run `go tool jig init` again.
+If the project has a directory `.idea`, as each that was open in GoLand has, `jig init` has GoLand run jig's linters as
+you type. If you open the project in GoLand later, run `go tool jig init` again. It changes these two files:
 
-GoLand also has to have golangci-lint on. It turns that on by itself where the project has a `.golangci.yml` of its own.
-Otherwise, turn on the inspection "Warnings from 'golangci-lint'" under Settings | Editor | Inspections.
+- `.idea/golinter.xml`, while that names another config or none. So you can turn on "Only fast linters" afterwards.
+- `.idea/inspectionProfiles/Project_Default.xml`, while that says neither on nor off for the inspection "Warnings from
+  'golangci-lint'", which GoLand has off at first. If you chose another profile for the project, turn it on there.
 
 In another editor, give golangci-lint this config, relative to the root of the project:
 

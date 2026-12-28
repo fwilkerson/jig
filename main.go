@@ -37,9 +37,14 @@
 //	lefthook.yml     jobs for git's hooks
 //	mise.toml        tasks and tools
 //
-// If there is a directory .idea, jig init also has GoLand run golangci-lint with .config/jig/golangci.yml and all its
-// linters. It changes only these settings in .idea/golinter.xml, and only while that does not name jig's config. jig
-// check does not look at it.
+// If there is a directory .idea, jig init also has GoLand show what jig's linters find, and jig check says nothing of
+// it. jig init changes only these settings, and keeps the rest of each file:
+//
+//	.idea/golinter.xml
+//	                 the config and that all linters run, while the file does not name jig's config
+//	.idea/inspectionProfiles/Project_Default.xml
+//	                 that golangci-lint is on, while the file says neither on nor off. A project that uses another
+//	                 profile keeps it as it is
 //
 // # Check
 //

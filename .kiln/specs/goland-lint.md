@@ -26,7 +26,7 @@
 
 - **Given**: a `.idea/golinter.xml` that names jig's config, with or without only the fast linters.
 - **When**: the developer runs `jig init`.
-- **Then**: the file stays as it is, byte for byte, and `jig init` does not name it.
+- **Then**: `.idea/golinter.xml` stays as it is, byte for byte, and `jig init` does not name it.
 
 ### 4. No GoLand
 
@@ -38,7 +38,8 @@
 
 - **Given**: a `.idea/golinter.xml` that is no valid XML.
 - **When**: the developer runs `jig init`.
-- **Then**: the file stays, the rest of `jig init` does its work, and what is left to do names the setting.
+- **Then**: the file stays, the rest of `jig init` does its work, and what is left to do names the setting. The same
+  holds for the profile of test 7.
 
 ### 6. The check
 
@@ -46,10 +47,21 @@
 - **When**: someone runs `jig check`.
 - **Then**: it says nothing of `.idea`, which is one developer's own and often not in git.
 
+### 7. GoLand has golangci-lint off
+
+- **Given**: a project with a directory `.idea`, whose `.idea/inspectionProfiles/Project_Default.xml` is missing, or
+  says nothing of the inspection `GoLinter` and has others. `.idea/golinter.xml` may name jig's config already.
+- **When**: the developer runs `jig init`.
+- **Then**: the profile has `GoLinter` on, each other line of it is as it was, and `jig init` says that it wrote the
+  file. A profile that says on or off for `GoLinter` stays as it is, byte for byte, and `jig init` does not name it.
+
 ## Constraints
 
-- **Only the choice of config is jig's**, and with it whether all linters run. Which golangci-lint GoLand starts, and
-  whether it formats on save, stay the developer's.
+- **Only what makes GoLand show jig's linters is jig's**: the choice of config, whether all linters run, and that the
+  inspection is on where the developer has not said. Which golangci-lint GoLand starts, and whether it formats on save,
+  stay the developer's.
+- **A project that uses another inspection profile keeps it as it is.** `profiles_settings.xml` says so, and GoLand then
+  ignores `Project_Default.xml`.
 - **jig changes the file only where it does not name jig's config.** So a developer who then wants only fast linters
   keeps that.
 - **`.idea` counts only at the root of the repository**, where `jig init` runs.
@@ -74,8 +86,10 @@
     ```
 
   - The plugin's setting "Only fast linters" is the property `fastOnly` in its code. The file lacks it while it has its
-    default, which is true. Nobody has yet seen `<option name="fastOnly" value="false" />` in a file, so say in the
-    report that this is a guess from the other options.
+    default, which is true. GoLand's own serializer writes it as `<option name="fastOnly" value="false" />`, and reads
+    that back.
+  - The plugin's inspection `GoLinter` is off by default. By its code, the plugin turns it on itself only where it finds
+    a `.golangci.yml` or the like in the project or above it, which `jig init` does not write.
   - All linters take 0.6 seconds on `internal/setup` with an empty cache, and the fast ones 0.1.
 - Do not touch `internal/order`. The developer is trying another order there, in the main checkout.
 - Change nothing in GoLand's own settings under `~/Library`, and nothing in another repository.

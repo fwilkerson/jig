@@ -5,6 +5,7 @@ wrote .config/jig/golangci.yml
 wrote .config/jig/lefthook.yml
 wrote .config/jig/rumdl.toml
 wrote .config/mise/conf.d/jig.toml
+wrote .idea/inspectionProfiles/Project_Default.xml
 wrote go.mod
 wrote go.sum
 

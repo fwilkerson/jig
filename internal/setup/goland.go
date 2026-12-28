@@ -6,75 +6,143 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
 
 const (
-	// golandConfig is where GoLand keeps how it runs golangci-lint in one project.
-	golandConfig = ".idea/golinter.xml"
+	// golandSettings is where GoLand keeps how it runs golangci-lint in one project.
+	golandSettings = ".idea/golinter.xml"
 
-	// golandFile is a golandConfig without any setting.
-	golandFile = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<project version=\"4\">\n</project>"
+	// golandProfile is where GoLand keeps which of its inspections are on in one project.
+	golandProfile = ".idea/inspectionProfiles/Project_Default.xml"
+
+	// golandProfileChoice is where GoLand keeps that a project uses another profile than golandProfile.
+	golandProfileChoice = ".idea/inspectionProfiles/profiles_settings.xml"
 
 	// golandJigConfig is how GoLand names jig's config.
 	golandJigConfig = "$PROJECT_DIR$/" + golangciConfig
 )
 
 var (
-	// golandSettings matches the settings that say how golangci-lint runs. The group is what they hold.
-	golandSettings = regexp.MustCompile(`(?s)<component name="GoLinterSettings"\s*(?:/>|>(.*?)</component>)`)
+	// golandLinter matches the settings that say how golangci-lint runs. The group is what they hold.
+	golandLinter = regexp.MustCompile(`(?s)<component name="GoLinterSettings"\s*(?:/>|>(.*?)</component>)`)
 
 	// golandReplaced matches each setting that golandWithJig sets.
 	golandReplaced = regexp.MustCompile(
 		`\s*<option name="(?:customConfigFile|fastOnly|useCustomConfigFile)"(?: value="[^"]*")?\s*/>`)
 )
 
-// setUpGoLand has GoLand show what jig's linters find, if the project has a directory .idea and GoLand does not use
-// jig's config yet. It returns the file it wrote, if any, and what is left to do if it could not.
-func (p project) setUpGoLand() (wrote, todo []string) {
-	if info, err := os.Stat(p.path(".idea")); err != nil || !info.IsDir() {
-		return nil, nil
-	}
-
-	usesJig, err := p.writeGoLand()
-	if err != nil {
-		return nil, []string{fmt.Sprintf("GoLand may not show what jig's linters find, since jig cannot change "+
-			"%s: %v. In GoLand, under Settings | Go | Linters, set Use config to %s, and turn off Only fast linters.",
-			golandConfig, err, golangciConfig)}
-	}
-
-	if usesJig {
-		return nil, nil
-	}
-
-	return []string{golandConfig}, nil
+// A golandFile is one that jig changes for GoLand to show what jig's linters find.
+type golandFile struct {
+	path   string
+	empty  string                     // the file as GoLand would start it
+	isSet  func(string) (bool, error) // whether a content needs no change by jig
+	set    func(string) string        // the content with jig's change
+	byHand string                     // what to do in GoLand if jig cannot change the file
 }
 
-// writeGoLand writes golandConfig, unless GoLand used jig's config already.
-func (p project) writeGoLand() (usedJig bool, err error) {
-	text, err := os.ReadFile(p.path(golandConfig))
+// changeGoLand makes jig's change to a file, unless the file needs none.
+func (p project) changeGoLand(f golandFile) (changed bool, err error) {
+	text, err := os.ReadFile(p.path(f.path))
 	if errors.Is(err, fs.ErrNotExist) {
-		text, err = []byte(golandFile), nil
+		text, err = []byte(f.empty), nil
 	}
 
 	if err != nil {
 		return false, err
 	}
 
-	if usedJig, err = golandUsesJig(string(text)); usedJig || err != nil {
-		return usedJig, err
+	if isSet, err := f.isSet(string(text)); isSet || err != nil {
+		return false, err
 	}
 
-	changed := golandWithJig(string(text))
-	if usesJig, err := golandUsesJig(changed); !usesJig || err != nil {
+	set := f.set(string(text))
+	if isSet, err := f.isSet(set); !isSet || err != nil {
 		return false, errors.New("it is not laid out as GoLand writes it")
 	}
 
-	return false, os.WriteFile(p.path(golandConfig), []byte(changed), 0o644)
+	if err := os.MkdirAll(filepath.Dir(p.path(f.path)), 0o755); err != nil {
+		return false, err
+	}
+
+	return true, os.WriteFile(p.path(f.path), []byte(set), 0o644)
 }
 
-// golandUsesJig reports whether text, the content of golandConfig, has GoLand run golangci-lint with jig's config.
+// setUpGoLand has GoLand show what jig's linters find, if the project has a directory .idea. It returns the files it
+// wrote, and what is left to do for those it could not change.
+func (p project) setUpGoLand() (wrote, todo []string) {
+	if info, err := os.Stat(p.path(".idea")); err != nil || !info.IsDir() {
+		return nil, nil
+	}
+
+	goland := []golandFile{{
+		path:  golandSettings,
+		empty: "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<project version=\"4\">\n</project>",
+		isSet: golandUsesJig,
+		set:   golandWithJig,
+		byHand: "under Settings | Go | Linters, set Use config to " + golangciConfig +
+			", and turn off Only fast linters",
+	}}
+
+	if !p.usesOtherGoLandProfile() {
+		goland = append(goland, golandFile{
+			path: golandProfile,
+			empty: "<component name=\"InspectionProjectProfileManager\">\n  <profile version=\"1.0\">\n" +
+				"    <option name=\"myName\" value=\"Project Default\" />\n  </profile>\n</component>",
+			isSet:  golandSaysWhetherToLint,
+			set:    golandWithLintOn,
+			byHand: "under Settings | Editor | Inspections, turn on Warnings from 'golangci-lint'",
+		})
+	}
+
+	for _, f := range goland {
+		changed, err := p.changeGoLand(f)
+		if err != nil {
+			todo = append(todo, fmt.Sprintf("GoLand may not show what jig's linters find, since jig cannot change "+
+				"%s: %v. In GoLand, %s.", f.path, err, f.byHand))
+		}
+
+		if changed {
+			wrote = append(wrote, f.path)
+		}
+	}
+
+	return wrote, todo
+}
+
+// usesOtherGoLandProfile reports whether the developer has chosen another profile than golandProfile, such as one that
+// all projects share. GoLand then ignores golandProfile.
+func (p project) usesOtherGoLandProfile() bool {
+	const name = `name="PROJECT_PROFILE"`
+
+	return p.mentions(golandProfileChoice, `name="USE_PROJECT_PROFILE" value="false"`) ||
+		p.mentions(golandProfileChoice, name) && !p.mentions(golandProfileChoice, name+` value="Project Default"`)
+}
+
+// golandSaysWhetherToLint reports whether text, the content of golandProfile, has golangci-lint on or off.
+func golandSaysWhetherToLint(text string) (bool, error) {
+	var file struct {
+		XMLName     xml.Name `xml:"component"`
+		Inspections []struct {
+			Class string `xml:"class,attr"`
+		} `xml:"profile>inspection_tool"`
+	}
+	if err := xml.Unmarshal([]byte(text), &file); err != nil {
+		return false, err
+	}
+
+	for _, i := range file.Inspections {
+		if i.Class == "GoLinter" {
+			return true, nil
+		}
+	}
+
+	return false, nil
+}
+
+// golandUsesJig reports whether text, the content of golandSettings, has GoLand run golangci-lint with jig's config.
 func golandUsesJig(text string) (bool, error) {
 	var file struct {
 		XMLName    xml.Name `xml:"project"`
@@ -105,8 +173,8 @@ func golandUsesJig(text string) (bool, error) {
 	return options["customConfigFile"] == golandJigConfig && options["useCustomConfigFile"] == "true", nil
 }
 
-// golandWithJig returns text, the content of golandConfig, with jig's config and all linters chosen, and the rest as it
-// was.
+// golandWithJig returns text, the content of golandSettings, with jig's config and all linters chosen, and the rest as
+// it was.
 func golandWithJig(text string) string {
 	const end = "</project>"
 
@@ -114,7 +182,7 @@ func golandWithJig(text string) string {
 	before, after = strings.TrimSpace(before)+"\n  ", "\n"+end+after
 	kept := ""
 
-	if found := golandSettings.FindStringSubmatchIndex(text); found != nil {
+	if found := golandLinter.FindStringSubmatchIndex(text); found != nil {
 		before, after = text[:found[0]], text[found[1]:]
 
 		if found[2] >= 0 {
@@ -131,4 +199,15 @@ func golandWithJig(text string) string {
     <option name="fastOnly" value="false" />
     <option name="useCustomConfigFile" value="true" />
   </component>` + after
+}
+
+// golandWithLintOn returns text, the content of golandProfile, with golangci-lint on.
+func golandWithLintOn(text string) string {
+	const end = "</profile>"
+
+	before, after, _ := strings.Cut(text, end)
+
+	return strings.TrimSpace(before) + "\n    " +
+		`<inspection_tool class="GoLinter" enabled="true" level="WARNING" enabled_by_default="true" />` +
+		"\n  " + end + after
 }
