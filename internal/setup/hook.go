@@ -10,9 +10,10 @@ import (
 	"strings"
 )
 
-// unstaged returns the files that have changes which are not staged. The setup step in jig's lefthook.yml lists them.
-// Without the list, Hook could move such a change, so that is an error.
-func (p project) unstaged() ([]string, error) {
+// takeUnstaged returns the files that have changes which are not staged. The setup step in jig's lefthook.yml lists
+// them for each commit, and takeUnstaged deletes that list, so that no later commit goes by it. Without the list, Hook
+// could move such a change, so that is an error.
+func (p project) takeUnstaged() ([]string, error) {
 	dir, err := p.output("git", "rev-parse", "--git-dir")
 	if err != nil {
 		return nil, err
@@ -40,7 +41,7 @@ func Hook(out io.Writer) error {
 		return err
 	}
 
-	unstaged, err := p.unstaged()
+	unstaged, err := p.takeUnstaged()
 	if err != nil {
 		return err
 	}
@@ -51,7 +52,7 @@ func Hook(out io.Writer) error {
 	}
 
 	s := p.pick(split(staged))
-	siblings := p.siblings(s)
+	siblings := p.readSiblings(s)
 	files := slices.Concat(s.goFiles, s.markdown)
 
 	before := p.read(files)

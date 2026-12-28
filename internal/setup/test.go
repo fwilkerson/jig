@@ -30,7 +30,7 @@ func (p project) test(dir string, args []string, stderr io.Writer) (bool, error)
 	cmd := exec.Command(filepath.Join(goroot, "bin", "go"), append([]string{"test", "-trimpath"}, args...)...)
 	cmd.Dir, cmd.Env, cmd.Stderr = dir, env, stderr
 
-	if p.show(cmd) {
+	if p.runShown(cmd) {
 		return true, nil
 	}
 

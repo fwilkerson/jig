@@ -91,7 +91,7 @@ func (p project) clashes() (check string, todo []string, err error) {
 		}
 
 		todo = append(todo, fmt.Sprintf("%s has a task named %s, which hides jig's. Rename it, or go on running jig's "+
-			"with go tool jig %s.", p.name(t.Source), t.Name, t.Name))
+			"with go tool jig %s.", p.fromRoot(t.Source), t.Name, t.Name))
 
 		if t.Name == "check" {
 			check = "go tool jig check"
@@ -143,6 +143,23 @@ func (p project) find(names []string) string {
 	}
 
 	return names[i]
+}
+
+// fromRoot returns a full path as it is from the root, or unchanged for a file elsewhere.
+func (p project) fromRoot(path string) string {
+	// mise follows links to a file, and the root may be the path of a link.
+	root, err := filepath.EvalSymlinks(p.root)
+	if err != nil {
+		root = p.root
+	}
+
+	for _, root := range []string{p.root, root} {
+		if rel, err := filepath.Rel(root, path); err == nil && filepath.IsLocal(rel) {
+			return rel
+		}
+	}
+
+	return path
 }
 
 func (p project) goMod() (goMod, error) {
@@ -237,23 +254,6 @@ func (p project) mentions(path, text string) bool {
 	return path != "" && strings.Contains(p.read([]string{path})[path], text)
 }
 
-// name returns a full path as it is from the root, or as it is for a file elsewhere.
-func (p project) name(path string) string {
-	// mise follows links to a file, and the root may be the path of a link.
-	root, err := filepath.EvalSymlinks(p.root)
-	if err != nil {
-		root = p.root
-	}
-
-	for _, root := range []string{p.root, root} {
-		if rel, err := filepath.Rel(root, path); err == nil && filepath.IsLocal(rel) {
-			return rel
-		}
-	}
-
-	return path
-}
-
 // output runs a command and returns what it prints to stdout. The error holds what the command prints to stderr.
 func (p project) output(name string, args ...string) (string, error) {
 	return output(p.command(name, args...))
@@ -267,36 +267,6 @@ func (p project) path(name string) string {
 	}
 
 	return filepath.Join(p.root, name)
-}
-
-// pins says what to do about each tool that the project's own config takes at another version than jig's.
-func (p project) pins() ([]string, error) {
-	out, err := p.output("mise", "ls", "--current", "--json")
-	if err != nil {
-		return nil, err
-	}
-
-	var tools map[string][]struct {
-		Version string
-		Source  struct{ Path string }
-	}
-	if err := json.Unmarshal([]byte(out), &tools); err != nil {
-		return nil, fmt.Errorf("mise ls --current --json: %w", err)
-	}
-
-	var todo []string
-
-	for _, pin := range toolPin.FindAllStringSubmatch(p.read([]string{miseConfig})[miseConfig], -1) {
-		name, version := pin[1], pin[2]
-		for _, t := range tools[name] {
-			if t.Version != version {
-				todo = append(todo, fmt.Sprintf("%s has %s %s, and jig's config is for %s. Take it out there, or some "+
-					"checks may fail.", p.name(t.Source.Path), name, t.Version, version))
-			}
-		}
-	}
-
-	return todo, nil
 }
 
 func (p project) printf(format string, args ...any) { _, _ = fmt.Fprintf(p.out, format, args...) }
@@ -314,7 +284,8 @@ func (p project) read(names []string) map[string]string {
 	return content
 }
 
-// requireJig adds jig to go.mod as a tool, unless it is there, and tidies go.mod as jig check asks.
+// requireJig makes jig a tool in go.mod, at version, and tidies go.mod as jig check asks. Without a version, it leaves
+// a jig that is there as it is.
 func (p project) requireJig(version string) error {
 	mod, err := p.goMod()
 	if err != nil {
@@ -342,6 +313,17 @@ func (p project) requireJig(version string) error {
 	}
 
 	return p.tidy()
+}
+
+// rumdlTodo says how to have the project's own rumdl config extend jig's, unless it does.
+func (p project) rumdlTodo() []string {
+	config := p.find(rumdlNames)
+	if p.mentions(config, rumdlConfig) {
+		return nil
+	}
+
+	return []string{fmt.Sprintf("jig checks Markdown by its own rules alone, and not by %s. To have both, put this in "+
+		".rumdl.toml, above what you keep of yours: extends = %q", config, rumdlConfig)}
 }
 
 // stale returns each file of jig's that is not as this version of jig writes it.
@@ -381,15 +363,34 @@ func (p project) tidy() error {
 	return err
 }
 
-// unextended says what to do about a config of the project's own that does without jig's.
-func (p project) unextended() []string {
-	config := p.find(rumdlNames)
-	if p.mentions(config, rumdlConfig) {
-		return nil
+// versionTodo says what to do about each tool that the project's own config takes at another version than jig's.
+func (p project) versionTodo() ([]string, error) {
+	out, err := p.output("mise", "ls", "--current", "--json")
+	if err != nil {
+		return nil, err
 	}
 
-	return []string{fmt.Sprintf("jig checks Markdown by its own rules alone, and not by %s. To have both, put this in "+
-		".rumdl.toml, above what you keep of yours: extends = %q", config, rumdlConfig)}
+	var tools map[string][]struct {
+		Version string
+		Source  struct{ Path string }
+	}
+	if err := json.Unmarshal([]byte(out), &tools); err != nil {
+		return nil, fmt.Errorf("mise ls --current --json: %w", err)
+	}
+
+	var todo []string
+
+	for _, pin := range toolPin.FindAllStringSubmatch(p.read([]string{miseConfig})[miseConfig], -1) {
+		name, version := pin[1], pin[2]
+		for _, t := range tools[name] {
+			if t.Version != version {
+				todo = append(todo, fmt.Sprintf("%s has %s %s, and jig's config is for %s. Take it out there, or some "+
+					"checks may fail.", p.fromRoot(t.Source.Path), name, t.Version, version))
+			}
+		}
+	}
+
+	return todo, nil
 }
 
 // writeConfig writes each file that jig owns and is stale, and each file for the project's own config that no other
@@ -442,8 +443,8 @@ func (p project) writeConfig() ([]string, error) {
 }
 
 // Init writes what jig shares to the repository that the working directory is in, and prints what it wrote and what is
-// left to do. version is the version of jig that go.mod should require if it does not name jig yet, or empty for the
-// one that go get picks.
+// left to do. version is the version of jig that go.mod should require. If it is empty, go.mod keeps the one it has, or
+// gets the one that go get picks.
 func Init(version string, out io.Writer) error {
 	p, err := open(out)
 	if err != nil {
@@ -511,12 +512,12 @@ func Init(version string, out io.Writer) error {
 		return err
 	}
 
-	pins, err := p.pins()
+	versions, err := p.versionTodo()
 	if err != nil {
 		return err
 	}
 
-	if left = slices.Concat(left, p.unextended(), clashes, pins); len(left) > 0 {
+	if left = slices.Concat(left, p.rumdlTodo(), clashes, versions); len(left) > 0 {
 		p.printf("\nLeft for you to do:\n")
 	}
 
@@ -548,7 +549,7 @@ func open(out io.Writer) (project, error) {
 	return p, nil
 }
 
-// output runs cmd as the method does.
+// output runs cmd and returns what it prints to stdout. The error holds what cmd prints to stderr.
 func output(cmd *exec.Cmd) (string, error) {
 	var stderr bytes.Buffer
 

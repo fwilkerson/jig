@@ -108,8 +108,9 @@ func (p project) lints(packages []string) bool {
 	return passes
 }
 
-// lintsFiles is lints for a commit. It leaves out what golangci-lint finds in the other files of a package, since a
-// commit neither holds nor fixes them. An error of the compiler stays, as golangci-lint then sees no other problem.
+// lintsFiles runs golangci-lint on packages, prints what it finds in files, and reports whether that is nothing. It
+// leaves out what is in the other files of a package, since a commit neither holds nor fixes them. An error of the
+// compiler stays, as golangci-lint then sees no other problem.
 func (p project) lintsFiles(packages, files []string) (bool, error) {
 	if len(packages) == 0 {
 		return true, nil
@@ -127,7 +128,7 @@ func (p project) lintsFiles(packages, files []string) (bool, error) {
 	passes := true
 
 	for _, config := range p.lintConfigs() {
-		// golangci-lint writes no report if it fails early, and this would be the one before.
+		// golangci-lint writes no report if it fails early, and the one of the config before would still be there.
 		if err := os.Truncate(report.Name(), 0); err != nil {
 			return false, err
 		}
@@ -172,8 +173,10 @@ func (p project) lintsFiles(packages, files []string) (bool, error) {
 	return passes, nil
 }
 
-// passes is show for a command in the root.
-func (p project) passes(name string, args ...string) bool { return p.show(p.command(name, args...)) }
+// passes runs a command in the root, shows what it prints, and reports whether it exits with 0.
+func (p project) passes(name string, args ...string) bool {
+	return p.runShown(p.command(name, args...))
+}
 
 // pick selects those of files that jig holds to its rules. That leaves out a generated file, a link, and each file of
 // a directory that go ignores, such as testdata.
@@ -214,6 +217,23 @@ func (p project) pick(files []string) selection {
 	return s
 }
 
+// readSiblings returns the content of the other Go files in the packages of s. golangci-lint fixes a whole package, so
+// the caller writes these back after a fix.
+func (p project) readSiblings(s selection) map[string]string {
+	var names []string
+
+	for _, pkg := range s.packages {
+		dir := strings.TrimPrefix(pkg, "./")
+		for _, file := range order.Files(p.path(dir), "*.go") {
+			if name := path.Join(dir, filepath.Base(file)); !slices.Contains(s.goFiles, name) {
+				names = append(names, name)
+			}
+		}
+	}
+
+	return p.read(names)
+}
+
 // rumdl reports whether rumdl passes on paths.
 func (p project) rumdl(command string, paths []string) bool {
 	return len(paths) == 0 || p.passes("mise", p.rumdlArgs(command, paths)...)
@@ -229,8 +249,8 @@ func (p project) rumdlArgs(command string, paths []string) []string {
 	return slices.Concat([]string{"exec", "--", "rumdl", command, "--quiet"}, config, []string{"--"}, paths)
 }
 
-// show runs a command, shows what it prints, and reports whether it exits with 0.
-func (p project) show(cmd *exec.Cmd) bool {
+// runShown runs a command, shows what it prints, and reports whether it exits with 0.
+func (p project) runShown(cmd *exec.Cmd) bool {
 	cmd.Stdout = p.out
 	if cmd.Stderr == nil {
 		cmd.Stderr = p.out
@@ -242,22 +262,6 @@ func (p project) show(cmd *exec.Cmd) bool {
 	}
 
 	return err == nil
-}
-
-// siblings returns the content of the Go files that golangci-lint reads with those of s, and may fix too.
-func (p project) siblings(s selection) map[string]string {
-	var names []string
-
-	for _, pkg := range s.packages {
-		dir := strings.TrimPrefix(pkg, "./")
-		for _, file := range order.Files(p.path(dir), "*.go") {
-			if name := path.Join(dir, filepath.Base(file)); !slices.Contains(s.goFiles, name) {
-				names = append(names, name)
-			}
-		}
-	}
-
-	return p.read(names)
 }
 
 // sort puts each file in order.
@@ -333,8 +337,8 @@ func Check(out io.Writer) error {
 
 	var failed []string
 
-	run := func(name string, passes bool) {
-		if !passes {
+	record := func(name string, passed bool) {
+		if !passed {
 			failed = append(failed, name)
 		}
 	}
@@ -343,18 +347,18 @@ func Check(out io.Writer) error {
 		p.printf("%s is not as this version of jig writes it. Run go tool jig init.\n", path)
 	}
 
-	run("jig init", len(stale) == 0)
-	run("go mod tidy", p.passes("go", "mod", "tidy", "-diff"))
-	run("jig sort", p.sorted(all.goFiles))
-	run("golangci-lint", p.lints(all.packages))
-	run("rumdl", p.rumdl("check", all.markdown))
+	record("jig init", len(stale) == 0)
+	record("go mod tidy", p.passes("go", "mod", "tidy", "-diff"))
+	record("jig sort", p.sorted(all.goFiles))
+	record("golangci-lint", p.lints(all.packages))
+	record("rumdl", p.rumdl("check", all.markdown))
 
 	tested, err := p.test(p.root, []string{"./..."}, out)
 	if err != nil {
 		return err
 	}
 
-	run("go test", tested)
+	record("go test", tested)
 
 	if len(failed) > 0 {
 		p.printf("\njig: these found a problem: %s. Run go tool jig fix to fix what a tool can.\n",
@@ -412,7 +416,7 @@ func Fix(names []string, out io.Writer) error {
 	}
 
 	s := p.pick(files)
-	siblings := p.siblings(s)
+	siblings := p.readSiblings(s)
 
 	if err := p.fix(s); err != nil {
 		return err
