@@ -126,6 +126,9 @@ const (
 	branch = "main"
 
 	again = "Then run the same command again"
+
+	// misread holds what means something else to gh in the path of a file.
+	misread = "#*?["
 )
 
 // signature matches the line that starts the signature at the end of a tag.
@@ -187,11 +190,12 @@ func (r *release) build(ctx context.Context) (string, error) {
 // buildFiles runs [BuildTask] in a clean checkout of the tag, and sets files to what it built. It returns what the task
 // printed.
 func (r *release) buildFiles(ctx context.Context) (string, error) {
-	if r.tagPushed {
-		// Go takes the version of a program from the tag, which another clone may have pushed.
-		tag := "refs/tags/" + r.version
-		if _, err := r.git(ctx, "fetch", "--quiet", "--no-tags", remote, tag+":"+tag); err != nil {
-			return "", err
+	// Go takes the version of a program from the tag in the clone, which another clone may have pushed.
+	tag := "refs/tags/" + r.version
+	if here, _ := r.git(ctx, "rev-parse", "--verify", tag+"^{commit}"); strings.TrimSpace(here) != r.commit {
+		if _, err := r.git(ctx, "fetch", "--no-tags", remote, tag+":"+tag); err != nil {
+			return "", fmt.Errorf("this clone lacks the tag, or has another one, which git tag -d %s deletes: %w",
+				r.version, err)
 		}
 	}
 
@@ -199,6 +203,11 @@ func (r *release) buildFiles(ctx context.Context) (string, error) {
 	temp, err := filepath.EvalSymlinks(os.TempDir())
 	if err != nil {
 		return "", err
+	}
+
+	if strings.ContainsAny(temp, misread) {
+		return "", fmt.Errorf("gh misreads the path of the folder for temporary files, %s. Set TMPDIR to one with "+
+			"none of %s in it", temp, misread)
 	}
 
 	if r.buildDir, err = os.MkdirTemp(temp, "jig-release-"); err != nil {
@@ -626,8 +635,8 @@ func filesToUpload(folder string) ([]string, error) {
 			why = "is a link or no file at all. A release takes only files"
 		case info.Size() == 0:
 			why = "is empty. GitHub takes no empty file"
-		case strings.ContainsAny(info.Name(), `#*?[\`):
-			why = "has a name that gh misreads. Use none of # * ? [ \\ in it"
+		case strings.ContainsAny(info.Name(), misread+`\`):
+			why = "has a name that gh misreads. Use none of " + misread + `\ in it`
 		}
 
 		if why != "" {
