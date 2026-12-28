@@ -14,7 +14,8 @@ delete one that the code now holds or that no longer matters. This is no log, an
 - **Accept work that the two of you have settled.** Read the diff, and run `kiln accept <job>` where it does what they
   approved. Then tell them what landed. What goes beyond that, or needs their taste, is theirs to accept, and so is any
   change to the text of `/legible`. (2026-12-28)
-- **Their time is scarce.** Settle what you can, and bring them results, surprises and questions of taste. Judging a
+- **Their time is scarce.** Settle what you can, and bring them results, surprises and questions of taste. Never write
+  only to say that nothing changed or that they are not needed. Judging a
   batch of functions takes them long, so ask for no more of those. (2026-12-28)
 - **Think about how long each gate takes, and keep a limit on it.** It decides how fast agents get through their work. A
   busy machine makes the time swing, so go by several runs. The board shows them. (2026-12-28)
