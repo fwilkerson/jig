@@ -12,3 +12,5 @@ code.
 When you changed Go code outside of tests, commit, and run the skill `legible` once with the range of your work, such as
 `main...HEAD`. Do so before `/code-review`, so that this one sees your fixes. List in your report each thing that it
 raised, and whether you fixed it or why not.
+
+The session that coordinates the work with the developer reads [docs/coordinating.md](docs/coordinating.md) first.

@@ -1,0 +1,40 @@
+# Coordinating work on jig
+
+For the session that coordinates jig's work with the developer. It holds what neither the code nor the commits tell.
+
+An entry holds until someone changes it, so look whether it is still true before you act on it. When the developer
+decides something that a new session could not find out, write it here at once. Rewrite an entry that changed, and
+delete one that the code now holds or that no longer matters. This is no log, and stays under one page.
+
+## From the developer
+
+- **You are in charge of jig's design and upkeep.** Push and release when you judge it right, and work with the
+  coordinators of other projects. The developer guides. (2026-12-27)
+- **Accept work that the two of you have settled.** Read the diff, and run `kiln accept <job>` where it does what they
+  approved. Then tell them what landed. What goes beyond that, or needs their taste, is theirs to accept, and so is any
+  change to the text of `/legible`. (2026-12-28)
+- **Their time is scarce.** Settle what you can, and bring them results, surprises and questions of taste. To read and
+  judge a batch of functions costs them an hour, so ask for no more of those. (2026-12-28)
+- **Challenge them, and expect the same.** Much of this is subjective, and they like to debate it. (2026-12-27)
+
+## Learned by coordinators
+
+- Other projects are theirs to change. Tell kiln's coordinator what you find there. Some are private, so none of their
+  code goes into jig, which is public. (2026-12-28)
+- kiln's coordinator installs a new kiln only while no project has a job open. Say when jig has none, and start none
+  until it is installed. Then run `kiln init`, commit what it wrote, and restart the board. (2026-12-28)
+- To release: push main, wait for CI, push an annotated tag with notes, and run `gh release create --verify-tag`. Try
+  the published version in a scratch repository, and tell kiln's coordinator. (2026-12-27)
+- Give a spec whose build tries things with paid sessions a limit in dollars. One without cost $45. (2026-12-28)
+- Before you change the text of `/legible`, try it beside the present one on tests 1 to 4 of its spec, which
+  `git show cd53ca0~1:.kiln/specs/code-smells.md` prints. One round costs about $4 for each text. (2026-12-28)
+- Notes on our trials are in `~/Library/Caches/jig-trial`. (2026-12-28)
+
+## Open
+
+- **`/legible` is on trial in jig's next jobs.** Collect what it raised, what the sessions refused, and what it cost
+  with the fixes. Then ask the developer whether kiln should require it, for which kiln's coordinator builds a list of
+  reviews, and whether `jig init` brings it to other projects. (2026-12-28)
+- If names still come out too long, or it raises the name of a test, try "two to four words" in its text, with more for
+  tests. The developer calls that a decent start. (2026-12-28)
+- A project may want its own fix in jig's commit hook. Build that once a second one does. (2026-12-28)
