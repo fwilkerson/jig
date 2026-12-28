@@ -1,76 +1,86 @@
 # jig
 
-A style command and test helpers that hold a Go project to rules that no other tool checks:
+One standard for each Go project. A commit fixes what a tool can fix, and one check says whether the rest is right:
 
 ```text
-go.mod tool line      go tool style        the rules gofmt leaves out, fixed where it can
-
-root test             repotest             Style and Shown, each a check over the whole repository
-package tests         capture              Text and Page, the text a test saw the program show its user
+jig init      sets a repository up, and brings it up to date after an upgrade of jig
+git commit    puts declarations in order, spaces statements, wraps Markdown, and stops at a mistake
+jig check     runs every check: golangci-lint, the order of declarations, rumdl, go mod tidy, go test
+jig strings   lists each message that the program shows its users, and the capture that shows it
 ```
 
-It needs Go 1.27.2 or later. `go doc -all` on each package is its contract.
+golangci-lint, rumdl, lefthook and mise do most of the work. jig brings one config for them, and adds the order of
+declarations and the list of messages, which none of them has. `go doc github.com/fwilkerson/jig` is its contract.
 
 ## Set a project up
 
-Run this at the root of a Go module. It adds this module to `go.mod`, with a `tool` line for the command:
+You need Go 1.27.2 or later, and [mise](https://mise.jdx.dev), which installs the other tools. Run this at the root of a
+git repository that is a Go module:
 
 ```sh
-go get -tool github.com/fwilkerson/jig/cmd/style@main
+go run github.com/fwilkerson/jig@latest init
+mise run check
 ```
 
-jig has no release yet, so name `@main`.
+`jig init` lists each file it wrote and what is left for you to do. It changes no config of your own. Commit the files.
 
-## Fix the style
+Each new clone needs the git hook, so run `go tool jig init` once there. It writes nothing else.
 
-`go tool style` holds Go code to an order of declarations, two rules for blank lines, and a line of at most 120
-columns. `go doc github.com/fwilkerson/jig/cmd/style` states each rule. The sample below ran on this file,
-`order/order.go`:
+To upgrade:
 
-```go
-package order
-
-func round(cents int) int { return (cents + 50) / 100 * 100 }
-
-// Order is what one customer buys.
-type Order struct{ Items []int }
-
-func (o Order) Total() int {
-	sum := 0
-	for _, item := range o.Items {
-		sum += item
-	}
-	return round(sum)
-}
+```sh
+go get -tool github.com/fwilkerson/jig@latest
+go tool jig init
 ```
 
-```text
-$ go tool style -l .
-order/order.go:6: Order is out of order: it goes above round. Run go tool style to fix the order.
-order/order.go:13: the line breaks this rule: a blank line follows a closing brace
+jig has no release yet. Until then, a project can try a checkout of it:
 
-$ go tool style .
+```sh
+go mod edit -replace github.com/fwilkerson/jig=/path/to/jig
+go get -tool github.com/fwilkerson/jig
+go tool jig init
 ```
 
-With `-l`, style changes nothing, and exits 1 when it lists a problem. Without it, style fixes the formatting, the
-blank lines and the order of each file's declarations in place, and lists what it left, such as a wide line. Here it
-left nothing.
+## Add your own rules
 
-Let a commit hook run it on the staged files. This `lefthook.yml` is for [lefthook](https://lefthook.dev), which adds
-each fix to the commit:
+`jig init` writes the files in `.config/jig/`, and `.config/mise/conf.d/jig.toml`, again after each upgrade. Put what is
+yours in these, which it leaves alone:
+
+| File            | For                                                                        |
+|-----------------|----------------------------------------------------------------------------|
+| `mise.toml`     | tasks and tools                                                            |
+| `lefthook.yml`  | jobs for git's hooks                                                       |
+| `.rumdl.toml`   | Markdown settings, such as files to exclude                                |
+| `.golangci.yml` | linters. `jig check` and the hook run golangci-lint with this file as well |
+
+This `.golangci.yml` keeps package `store` from importing package `web`:
 
 ```yaml
-pre-commit:
-  jobs:
-    - name: style
-      glob: "*.go"
-      exclude: ["**/testdata/**"]
-      run: go tool style {staged_files}
-      stage_fixed: true
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - depguard
+  settings:
+    depguard:
+      rules:
+        store:
+          files: ["**/store/*.go"]
+          deny:
+            - pkg: example.com/shop/web
+              desc: the store knows no pages
 ```
 
-The commit fails where a problem is left for a person or an agent to fix. In CI, or in any check that throws its copy of
-the code away, run `go tool style -l .`.
+## Commit
+
+The hook fixes the staged files and adds the fixes to the commit. It stops the commit where a person or an agent has to
+decide, such as at an error that the code ignores.
+
+It also stops where it would have to fix a file that is only partly staged, since the fix could move the rest to the
+wrong place. Nothing changes then, and the output says what to do.
+
+`mise run fix` fixes the whole repository, or the files you name.
 
 ## Save what your program shows
 
@@ -87,39 +97,14 @@ func TestRefund(t *testing.T) {
 When the test passes, it writes `testdata/shown/TestRefund.txtar` in its package's directory. Check that file in.
 `capture.Page` takes the HTML of a page, and keeps the text that a user sees.
 
-## Hold the repository to them
-
-`style_test.go`, at the repository's root, calls the two checks of [`repotest`](repotest):
-
-```go
-package shop_test
-
-import (
-	"testing"
-
-	"github.com/fwilkerson/jig/repotest"
-)
-
-// unshown is the count of messages in each file that no capture holds. Each stays until a test shows them.
-var unshown = map[string]int{}
-
-func TestShown(t *testing.T) { repotest.Shown(t, unshown) }
-func TestStyle(t *testing.T) { repotest.Style(t) }
-```
-
-Run `go mod tidy` once a test imports `capture` or `repotest`. Then `go test ./...` runs the checks.
-
-`repotest.Style` fails when `go tool style -l .` would, so it needs the `tool` line above.
-
-`repotest.Shown` fails when a file holds more messages that no test shows than `unshown` allows, or fewer. A message is
-a string that the code shows a user, such as an argument of `fmt.Errorf`. The failure lists each new one:
+`go tool jig strings` lists every message in the code, and where a capture shows it:
 
 ```text
-order/order.go:31: "no order %d"
-Show each new message in a test, with package capture, or end its line with //prose:internal if no user sees it.
+order/order.go:31: "no order %d", shown in testdata/shown/TestRefund.txtar
+order/page.go:12: "Your bag is empty.", in no capture
 ```
 
-`unshown` starts empty, so the first `go test` prints each file's count to hold. Lower a count as your tests show more.
+Read the list to find wording that you disagree with, or that need not be there. A message in no capture fails nothing.
 
 ## License
 

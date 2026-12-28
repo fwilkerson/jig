@@ -1,0 +1,9 @@
+TestSort shows each state below. go test writes this file again on each run.
+-- a list of a file out of order --
+$ go tool jig sort -l
+cart.go:5: Checkout is out of order: it goes above parse. Run go tool jig sort to fix the order.
+-- a fix of a file out of order --
+$ go tool jig sort
+-- a comment that stands alone --
+$ go tool jig sort cart.go
+cart.go:5: the file is out of order, and this comment stands alone, so jig cannot tell which declaration it belongs to. Join the comment to a declaration or delete it, then run go tool jig sort.

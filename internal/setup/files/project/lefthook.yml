@@ -1,0 +1,7 @@
+# The git hooks of this project. jig init wrote this file once and leaves it alone, so add your own jobs here.
+
+# The hook takes lefthook from mise, whatever else is on PATH.
+lefthook: mise exec -- lefthook
+
+extends:
+  - .config/jig/lefthook.yml

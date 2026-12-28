@@ -1,0 +1,12 @@
+# The linters of this project's own. jig check runs golangci-lint with this file after jig's.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - forbidigo
+  settings:
+    forbidigo:
+      forbid:
+        - pattern: ^fset\.Position$
+          msg: A //line directive can send it past the end of the file. Call PositionFor(pos, false).

@@ -1,0 +1,242 @@
+// Command jig holds a Go repository to one standard: a commit fixes what a tool can fix, and one check says whether the
+// rest is right. It brings the config of golangci-lint, rumdl, lefthook and mise, and adds what they lack: an order of
+// declarations, and a list of the messages that a program shows its users.
+//
+//	$ go run github.com/fwilkerson/jig@latest init
+//	$ mise run check
+//
+// # Commands
+//
+//	jig init              set this repository up, or bring it up to date after an upgrade of jig
+//	jig check             check the whole repository, and change nothing
+//	jig fix [file ...]    fix what a tool can in the files you name, or in all
+//	jig sort [-l] [path ...]
+//	                      put the declarations of each Go file in order; with -l, only list the files that are not
+//	jig strings           list each message that the program shows, and the capture that shows it
+//	jig hook              fix and check the staged files; git runs it before each commit
+//
+// jig init adds jig to go.mod as a tool, so from then on a project runs its own version with go tool jig.
+//
+// # Files
+//
+// jig init writes these files, and writes them again after an upgrade of jig. Do not change them:
+//
+//	.config/jig/golangci.yml
+//	.config/jig/lefthook.yml
+//	.config/jig/rumdl.toml
+//	.config/mise/conf.d/jig.toml
+//
+// What a project adds goes in files that jig init leaves alone. It writes lefthook.yml and .rumdl.toml if there are
+// none:
+//
+//	.golangci.yml    linters of the project's own. jig check runs golangci-lint with it too
+//	.rumdl.toml      Markdown settings, such as files to exclude
+//	lefthook.yml     jobs for git's hooks
+//	mise.toml        tasks and tools
+//
+// # Check
+//
+// jig check runs go mod tidy -diff, jig sort -l, golangci-lint, rumdl and go test ./..., and exits 1 if one of them
+// finds a problem. It takes golangci-lint and rumdl from mise. It also fails if one of jig's own files is not as this
+// version of jig writes it.
+//
+// # Order of declarations
+//
+// Names sort as plain strings, so URL comes before Update.
+//
+//  1. Constants and variables, as they were written.
+//  2. Types, by name. Under each type go its constants: a const block whose first line names the type.
+//  3. In a main package, each init as they were written, then main.
+//  4. In a test file, the functions that go test runs, by name.
+//  5. Constructors and methods, grouped by the name of their type. In a group, the constructors come first, then the
+//     public methods, then the private ones, each by name.
+//  6. Public functions, by name.
+//  7. Private functions, by name. In a package other than main, init is one of them.
+//
+// A constructor is a function whose name starts with New, such as NewCart. Its first result is a type of the same
+// file, such as Cart or *Cart.
+//
+// A comment right above a declaration, or on its last line, moves with it. A comment above the first declaration stays
+// at the top of the file if a blank line follows it.
+//
+// Any other comment that stands alone keeps jig sort from fixing the order, since jig cannot tell which declaration the
+// comment is about. jig sort lists the comment's line with what to do about it, and exits 1.
+//
+// jig sort reads each directory or Go file you name, or the working directory if you name none. In a directory, it
+// skips generated files, each directory named testdata or vendor, and each name that starts with . or _.
+//
+// # Messages
+//
+// jig strings lists each message in the code of the module, with its file and line. A capture is a file that package
+// [github.com/fwilkerson/jig/capture] writes, and that shows the message as a user sees it:
+//
+//	order/order.go:31: "no order %d", shown in testdata/shown/TestRefund.txtar
+//	order/page.go:12: "Your bag is empty.", in no capture
+//
+// A message that no capture shows is no problem. After the list, jig strings names each capture whose test is gone.
+//
+// A message is a string constant with a letter in it, in a Go file that is neither a test nor generated. The code
+// passes the message, alone or joined to other text, to one of these:
+//
+//   - a func of fmt, log or testing that prints, such as fmt.Errorf
+//   - errors.New, http.Error, and a usage of package flag
+//   - panic, print and println
+//   - Text or Textf of maragu.dev/gomponents
+//   - a func of your module that passes its parameter, or a field, on to one of these
+//
+// The list misses what the code passes to log/slog, to io.WriteString or to another HTML library, and a message that a
+// local variable holds first.
+//
+// A capture shows a message when one call of capture.Text or capture.Page saved it, with anything in place of a verb
+// such as %d. The capture may be of any package, so a message such as "pending" can match by chance.
+//
+// To leave out a message that no user sees, write the comment //jig:internal at the end of its line, or alone on the
+// line above.
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"strings"
+
+	"github.com/fwilkerson/jig/internal/order"
+	"github.com/fwilkerson/jig/internal/prose"
+	"github.com/fwilkerson/jig/internal/setup"
+)
+
+const usage = `usage: go tool jig <command>
+
+  init                 set this repository up, or bring it up to date after an upgrade of jig
+  check                check the whole repository, and change nothing
+  fix [file ...]       fix what a tool can in the files you name, or in all
+  sort [-l] [path ...] put the declarations of each Go file in order; with -l, only list the files that are not
+  strings              list each message that the program shows, and the capture that shows it
+  hook                 fix and check the staged files; git runs it before each commit
+
+go doc github.com/fwilkerson/jig says more.
+`
+
+func main() {
+	log.SetFlags(0)
+	log.SetPrefix("jig: ")
+
+	flags := flag.NewFlagSet("jig", flag.ExitOnError)
+	flags.Usage = func() { _, _ = fmt.Fprint(os.Stderr, usage) }
+	_ = flags.Parse(os.Args[1:]) // it exits on an error
+
+	command, args := flags.Arg(0), []string(nil)
+	if flags.NArg() > 0 {
+		args = flags.Args()[1:]
+	}
+
+	// Only sort takes a flag, and only sort and fix take names.
+	list := false
+	if command == "sort" {
+		flags.BoolVar(&list, "l", false, "")
+	}
+
+	_ = flags.Parse(args)
+	if flags.NArg() > 0 && command != "sort" && command != "fix" {
+		command = ""
+	}
+
+	var err error
+
+	switch command {
+	case "init":
+		err = setup.Init(version(), os.Stdout)
+	case "check":
+		err = setup.Check(os.Stdout)
+	case "fix":
+		err = setup.Fix(flags.Args(), os.Stdout)
+	case "sort":
+		err = sortFiles(flags.Args(), list)
+	case "strings":
+		err = listMessages()
+	case "hook":
+		err = setup.Hook(os.Stdout)
+	default:
+		flags.Usage()
+		os.Exit(2)
+	}
+
+	if errors.Is(err, setup.ErrFound) {
+		os.Exit(1)
+	}
+
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+func listMessages() error {
+	messages, err := prose.Messages(".")
+	if err != nil {
+		return err
+	}
+
+	for _, m := range messages {
+		where := "in no capture"
+		if m.Capture != "" {
+			where = "shown in " + m.Capture
+		}
+
+		fmt.Printf("%s:%d: %q, %s\n", m.Path, m.Line, m.Text, where)
+	}
+
+	stale, err := prose.Stale(".")
+	for _, path := range stale {
+		fmt.Printf("%s: no test of its package has the name of this capture. Delete the file, or rename it for the "+
+			"test that writes it now.\n", filepath.ToSlash(path))
+	}
+
+	return err
+}
+
+func sortFiles(roots []string, list bool) error {
+	if len(roots) == 0 {
+		roots = []string{"."}
+	}
+
+	var found error
+
+	for _, root := range roots {
+		err := order.Walk(root, func(path string, src []byte) error {
+			sorted, problem, err := order.Sort(path, src)
+			if err != nil || problem == nil {
+				return err
+			}
+
+			if problem.Fixed && !list {
+				return os.WriteFile(path, sorted, 0o644)
+			}
+
+			fmt.Printf("%s:%d: %s\n", path, problem.Line, problem.Msg)
+
+			found = setup.ErrFound
+
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	return found
+}
+
+// version returns the version that go run or go install fetched this command at, or an empty string for a build from a
+// checkout, which no other project can fetch.
+func version() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok || info.Main.Path != "github.com/fwilkerson/jig" || info.Main.Sum == "" {
+		return ""
+	}
+
+	return strings.TrimSpace(info.Main.Version)
+}

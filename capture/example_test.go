@@ -25,6 +25,7 @@ func Example() {
 	t.end()
 
 	path := filepath.Join("testdata", "shown", "TestCheckout.txtar")
+
 	body, err := os.ReadFile(path)
 	if err != nil {
 		log.Fatal(err)

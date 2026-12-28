@@ -42,7 +42,9 @@ and adds the shared config of the tools that do the rest: golangci-lint, mise, l
 - **Given**: a repository that `jig init` set up, and a staged Go file with its functions out of order and no blank line
   after its blocks.
 - **When**: the developer commits.
-- **Then**: the commit holds the file in order and spaced, and the developer had nothing to do.
+- **Then**: the commit holds the file in order and spaced, and the developer had nothing to do. After
+  `git commit <file>` the hook fixes the file and asks for the same command again, since git throws away the index of
+  such a commit.
 
 ### 3. A file that is only partly staged
 
@@ -124,8 +126,15 @@ and adds the shared config of the tools that do the rest: golangci-lint, mise, l
   it from samples of kiln's code.
 - **The other linters** are golangci-lint's standard set, `unparam`, `modernize`, and `lll` at 120 columns with a tab as
   4, outside tests. The preset `std-error-handling` is on.
-- **Two exceptions**: a row of a table may be wider than 120 columns, as `style` allows today. `ST1005` is off, since it
-  rejects a message that rightly starts with a name, such as "Rex gave no answer".
+- **Three exceptions**: a row of a table may be wider than 120 columns. `lll` cannot see a table, so that is a line
+  which starts as a row does: `{`, `"key": ` or `Name: `. `ST1005` is off, since it rejects a message that rightly
+  starts with a name, such as "Rex gave no answer". The `QF` checks of staticcheck are off, since they offer another way
+  to write code that is right, such as De Morgan's law.
+- **Shared files and a project's own are apart.** `jig init` writes `.config/jig/` and `.config/mise/conf.d/jig.toml`
+  whole on each upgrade. A project adds to `mise.toml`, `lefthook.yml`, `.rumdl.toml` and `.golangci.yml`, which
+  `jig init` leaves alone. golangci-lint cannot join two files, so `jig check` and the hook run it once with each.
+- **What the hook does is Go code in the command**, `jig hook`, with tests. `lefthook.yml` and the mise tasks only call
+  commands, since Go is easier to read and to test than a script that keeps state or decides on a commit.
 - **No limit on complexity**, in the config or as a command. A function is fine if someone can read it once and
   understand all it does. In Go, early returns and error checks make it long without making it hard. In practices,
   agents wrote a package that hid long conditions in a call, only to please a score.

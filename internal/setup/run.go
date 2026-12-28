@@ -1,0 +1,324 @@
+package setup
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/fwilkerson/jig/internal/order"
+)
+
+// ErrFound says that a check found something, which it has printed.
+var ErrFound = errors.New("found a problem")
+
+// selection is what a command works on, by paths from the project's root.
+type selection struct {
+	goFiles  []string // the files to sort
+	packages []string // the packages to lint, as go names them
+	markdown []string // files or directories
+}
+
+// all selects the whole project.
+func (p project) all() (selection, error) {
+	s := selection{packages: []string{"./..."}, markdown: []string{"."}}
+	err := order.Walk(p.root, func(path string, _ []byte) error {
+		rel, err := filepath.Rel(p.root, path)
+		s.goFiles = append(s.goFiles, filepath.ToSlash(rel))
+
+		return err
+	})
+
+	return s, err
+}
+
+// fix has each tool fix what it can. What one of them did may give another more to do, so it goes on until nothing
+// changes. The tools report what they could not fix, and one that fails does so again in a check, so fix does not say.
+func (p project) fix(s selection) error {
+	if len(s.markdown) > 0 {
+		_ = p.command("mise", p.rumdlArgs("fmt", s.markdown)...).Run()
+	}
+
+	before := p.read(s.goFiles)
+
+	for range 5 {
+		if err := p.sort(s.goFiles); err != nil {
+			return err
+		}
+
+		if len(s.packages) > 0 {
+			args := append(lintArgs(golangciConfig), "--fix")
+			_ = p.command("mise", append(args, s.packages...)...).Run()
+		}
+
+		after := p.read(s.goFiles)
+		if maps.Equal(before, after) {
+			break
+		}
+
+		before = after
+	}
+
+	return nil
+}
+
+// inModule reports whether no go.mod lies between dir and the root.
+func (p project) inModule(dir string) bool {
+	for ; dir != "."; dir = path.Dir(dir) {
+		if p.find([]string{dir + "/go.mod"}) != "" {
+			return false
+		}
+	}
+
+	return true
+}
+
+// lints runs golangci-lint with jig's config, and then with the project's own.
+func (p project) lints(packages []string) bool {
+	if len(packages) == 0 {
+		return true
+	}
+
+	passes := p.passes("mise", append(lintArgs(golangciConfig), packages...)...)
+	if own := p.find(golangciNames); own != "" {
+		passes = p.passes("mise", append(lintArgs(own), packages...)...) && passes
+	}
+
+	return passes
+}
+
+// passes runs a command, shows what it prints, and reports whether it exits with 0.
+func (p project) passes(name string, args ...string) bool {
+	cmd := p.command(name, args...)
+	cmd.Stdout, cmd.Stderr = p.out, p.out
+
+	err := cmd.Run()
+	if _, ran := errors.AsType[*exec.ExitError](err); err != nil && !ran {
+		p.printf("%v\n", err)
+	}
+
+	return err == nil
+}
+
+// pick selects those of files that jig holds to its rules. That leaves out a generated file, a link, and each file of
+// a directory that go ignores, such as testdata.
+func (p project) pick(files []string) selection {
+	var s selection
+
+	for _, name := range files {
+		if info, err := os.Lstat(p.path(name)); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+
+		switch path.Ext(name) {
+		case ".md":
+			s.markdown = append(s.markdown, name)
+		case ".go":
+			if slices.ContainsFunc(strings.Split(name, "/"), order.Skips) ||
+				order.Generated([]byte(p.read([]string{name})[name])) {
+				continue
+			}
+
+			s.goFiles = append(s.goFiles, name)
+
+			// golangci-lint refuses a package of another module.
+			dir := path.Dir(name)
+			if pkg := "./" + dir; p.inModule(dir) && !slices.Contains(s.packages, pkg) {
+				s.packages = append(s.packages, pkg)
+			}
+		}
+	}
+
+	return s
+}
+
+// rumdl reports whether rumdl passes on paths.
+func (p project) rumdl(command string, paths []string) bool {
+	return len(paths) == 0 || p.passes("mise", p.rumdlArgs(command, paths)...)
+}
+
+func (p project) rumdlArgs(command string, paths []string) []string {
+	// rumdl finds the project's own config by itself. It holds jig's rules only if it extends them.
+	config := []string{"--config", rumdlConfig}
+	if p.mentions(p.find(rumdlNames), rumdlConfig) {
+		config = nil
+	}
+
+	return slices.Concat([]string{"exec", "--", "rumdl", command, "--quiet"}, config, []string{"--"}, paths)
+}
+
+// siblings returns the content of the Go files that golangci-lint reads with those of s, and may fix too.
+func (p project) siblings(s selection) map[string]string {
+	var names []string
+
+	for _, pkg := range s.packages {
+		dir := strings.TrimPrefix(pkg, "./")
+		for _, file := range order.Files(p.path(dir), "*.go") {
+			if name := path.Join(dir, filepath.Base(file)); !slices.Contains(s.goFiles, name) {
+				names = append(names, name)
+			}
+		}
+	}
+
+	return p.read(names)
+}
+
+// sort puts each file in order.
+func (p project) sort(names []string) error {
+	for name, src := range p.read(names) {
+		sorted, _, err := order.Sort(name, []byte(src))
+		if err != nil {
+			return err
+		}
+
+		if err := p.write(map[string]string{name: string(sorted)}); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// sorted prints each file that is out of order, and reports whether there is none.
+func (p project) sorted(names []string) bool {
+	passes := true
+
+	src := p.read(names)
+	for _, name := range names {
+		_, problem, err := order.Sort(name, []byte(src[name]))
+		switch {
+		case err != nil:
+			p.printf("%v\n", err)
+		case problem != nil:
+			p.printf("%s:%d: %s\n", name, problem.Line, problem.Msg)
+		default:
+			continue
+		}
+
+		passes = false
+	}
+
+	return passes
+}
+
+// write writes each file whose content is not the one given.
+func (p project) write(content map[string]string) error {
+	now := p.read(slices.Collect(maps.Keys(content)))
+	for name, text := range content {
+		if now[name] == text {
+			continue
+		}
+
+		if err := os.WriteFile(p.path(name), []byte(text), 0o644); err != nil {
+			return fmt.Errorf("could not write %s: %w", name, err)
+		}
+	}
+
+	return nil
+}
+
+// Check runs each check on the whole project that the working directory is in, and changes nothing.
+func Check(out io.Writer) error {
+	p, err := open(out)
+	if err != nil {
+		return err
+	}
+
+	all, err := p.all()
+	if err != nil {
+		return err
+	}
+
+	stale, err := p.stale()
+	if err != nil {
+		return err
+	}
+
+	var failed []string
+
+	run := func(name string, passes bool) {
+		if !passes {
+			failed = append(failed, name)
+		}
+	}
+
+	for _, path := range stale {
+		p.printf("%s is not as this version of jig writes it. Run go tool jig init.\n", path)
+	}
+
+	run("jig init", len(stale) == 0)
+	run("go mod tidy", p.passes("go", "mod", "tidy", "-diff"))
+	run("jig sort", p.sorted(all.goFiles))
+	run("golangci-lint", p.lints(all.packages))
+	run("rumdl", p.rumdl("check", all.markdown))
+	run("go test", p.passes("go", "test", "./..."))
+
+	if len(failed) > 0 {
+		p.printf("\njig: these found a problem: %s. Run go tool jig fix to fix what a tool can.\n",
+			strings.Join(failed, ", "))
+
+		return ErrFound
+	}
+
+	return nil
+}
+
+// Fix fixes what a tool can in the files named, or in the whole project if there are none. It does not say what is
+// left, which Check does.
+func Fix(names []string, out io.Writer) error {
+	p, err := open(out)
+	if err != nil {
+		return err
+	}
+
+	if len(names) == 0 {
+		all, err := p.all()
+		if err != nil {
+			return err
+		}
+
+		_ = p.command("go", "mod", "tidy").Run() // what fails here, Check shows
+
+		return p.fix(all)
+	}
+
+	var files []string
+
+	for _, name := range names {
+		// go env GOMOD, which the root comes from, names no symbolic link.
+		full, err := filepath.EvalSymlinks(name)
+		if err != nil {
+			return err
+		}
+
+		if full, err = filepath.Abs(full); err != nil {
+			return err
+		}
+
+		rel, err := filepath.Rel(p.root, full)
+		if err != nil {
+			return err
+		}
+
+		files = append(files, filepath.ToSlash(rel))
+	}
+
+	s := p.pick(files)
+	siblings := p.siblings(s)
+
+	if err := p.fix(s); err != nil {
+		return err
+	}
+
+	return p.write(siblings)
+}
+
+func lintArgs(config string) []string {
+	return []string{"exec", "--", "golangci-lint", "run", "--config", config}
+}

@@ -10,4 +10,4 @@ require (
 
 require golang.org/x/tools v0.54.0 // indirect
 
-tool github.com/fwilkerson/jig/cmd/style
+tool github.com/fwilkerson/jig

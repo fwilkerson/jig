@@ -50,6 +50,7 @@ var shown struct {
 // but no hidden field or password. Page also saves text that CSS hides.
 func Page(t testing.TB, state, page string) {
 	t.Helper()
+
 	text, err := visible(page)
 	if err != nil {
 		t.Fatal(err)
@@ -63,6 +64,7 @@ func Text(t testing.TB, state, text string) {
 	t.Helper()
 	shown.Lock()
 	defer shown.Unlock()
+
 	if shown.states == nil {
 		shown.states = map[testing.TB][]prose.State{}
 	}

@@ -1,21 +1,7 @@
-# git runs these checks on each commit to main, once lefthook install has run in the clone. A session that kiln runs
-# commits to a branch of its own, and kiln's gate checks that work.
-pre-commit:
-  piped: true
-  skip:
-    - run: git symbolic-ref --quiet --short HEAD | grep -qvx main
-  jobs:
-    - name: style
-      glob: "*.go"
-      exclude: ["**/testdata/**"]
-      run: go tool style {staged_files}
-      stage_fixed: true
+# The git hooks of this project. jig init wrote this file once and leaves it alone, so add your own jobs here.
 
-    - name: vet
-      glob: ["*.go", "go.mod", "go.sum"]
-      run: go vet ./...
+# The hook takes lefthook from mise, whatever else is on PATH.
+lefthook: mise exec -- lefthook
 
-    # Go's cache keys a result on PATH where a test reads it, and git puts GIT_EXEC_PATH first on a hook's PATH. The job
-    # removes it, so a run in a terminal and the hook use each other's results.
-    - name: test
-      run: PATH="${PATH#"${GIT_EXEC_PATH:-}:"}" go test ./...
+extends:
+  - .config/jig/lefthook.yml

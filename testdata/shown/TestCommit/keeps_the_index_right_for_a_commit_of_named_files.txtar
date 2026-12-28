@@ -1,0 +1,6 @@
+TestCommit/keeps_the_index_right_for_a_commit_of_named_files shows each state below. go test writes this file again on each run.
+-- a commit of a file by name that jig has to fix --
+
+│ jig › exit status 1
+  jig fixed cart.go. Run the same git commit again.
+  

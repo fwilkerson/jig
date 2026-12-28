@@ -1,0 +1,13 @@
+TestUsage shows each state below. go test writes this file again on each run.
+-- a command that jig does not have --
+$ go tool jig chekc
+usage: go tool jig <command>
+
+  init                 set this repository up, or bring it up to date after an upgrade of jig
+  check                check the whole repository, and change nothing
+  fix [file ...]       fix what a tool can in the files you name, or in all
+  sort [-l] [path ...] put the declarations of each Go file in order; with -l, only list the files that are not
+  strings              list each message that the program shows, and the capture that shows it
+  hook                 fix and check the staged files; git runs it before each commit
+
+go doc github.com/fwilkerson/jig says more.

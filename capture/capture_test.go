@@ -13,8 +13,7 @@ type fakeT struct {
 	cleanups []func()
 }
 
-// TestMain runs the tests in a temporary directory, which keeps the Example's capture out of the checkout. The root's
-// TestShown reads the checkout's captures at the same time, and fails on one that has no test or that goes away.
+// TestMain runs the tests in a temporary directory, which keeps the Example's capture out of the checkout.
 func TestMain(m *testing.M) {
 	root, err := os.MkdirTemp("", "capture")
 	if err != nil {
@@ -26,7 +25,9 @@ func TestMain(m *testing.M) {
 	}
 
 	dir = root
+
 	m.Run()
+
 	_ = os.RemoveAll(root)
 }
 
@@ -37,6 +38,7 @@ func TestTextDropsEarlierRuns(t *testing.T) {
 	earlier := &fakeT{TB: t, name: "TestShop"}
 	Text(earlier, "a state of an earlier run", "Hi")
 	earlier.end()
+
 	run := &fakeT{TB: t, name: "TestShop"}
 	Text(run, "an empty cart", "Your cart is empty.")
 	Text(run, "a full cart", "1 item\n")
@@ -58,10 +60,12 @@ func TestTextKeepsAnUnchangedCapture(t *testing.T) {
 	was := dir
 	dir = t.TempDir()
 	t.Cleanup(func() { dir = was })
+
 	show := func() (file, shown os.FileInfo) {
 		run := &fakeT{TB: t, name: "TestShop"}
 		Text(run, "an empty cart", "Your cart is empty.")
 		run.end()
+
 		file, err := os.Stat(filepath.Join(dir, "testdata", "shown", "TestShop.txtar"))
 		if err != nil {
 			t.Fatal(err)
@@ -76,6 +80,7 @@ func TestTextKeepsAnUnchangedCapture(t *testing.T) {
 	}
 
 	file, shown := show()
+
 	fileAgain, shownAgain := show()
 	if !os.SameFile(file, fileAgain) || !file.ModTime().Equal(fileAgain.ModTime()) {
 		t.Errorf("the second run wrote the capture again, though it showed the same states")

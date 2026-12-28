@@ -57,6 +57,7 @@ func (v *viewer) read(n *html.Node, inPre bool) {
 
 	v.separate(n)
 	v.addText(fieldText(n), false)
+
 	for child := range n.ChildNodes() {
 		v.read(child, inPre || n.Data == "pre" || n.Data == "textarea")
 	}
@@ -89,6 +90,7 @@ func fieldText(n *html.Node) string {
 	switch n.Data {
 	case "input":
 		noText := []string{"checkbox", "color", "file", "image", "password", "radio", "range"}
+
 		drawn := !slices.Contains(noText, strings.ToLower(attribute(n, "type")))
 		if value := attribute(n, "value"); drawn && value != "" {
 			return value
@@ -120,5 +122,6 @@ func visible(page string) (string, error) {
 	var v viewer
 	v.read(doc, false)
 	v.endLine()
+
 	return strings.Join(v.lines, "\n") + "\n", nil
 }

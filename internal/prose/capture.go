@@ -12,17 +12,15 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/fwilkerson/jig/internal/style"
+	"github.com/fwilkerson/jig/internal/order"
 )
 
 const captureDir, captureExt = "testdata/shown/", ".txtar"
 
-var stateLine = regexp.MustCompile(`^-- (.*) --$`)
+var stateLine = regexp.MustCompile(`(?m)^-- .* --$`)
 
 // State is one thing that a test saw the program show. Name says what the user did or saw, such as "an empty cart".
 type State struct{ Name, Text string }
-
-type captureLine struct{ state, text string }
 
 // Capture returns the content of the capture of a test, with the states in the order given.
 func Capture(test string, states []State) []byte {
@@ -50,6 +48,7 @@ func Capture(test string, states []State) []byte {
 func CaptureFile(test string) string {
 	// go get refuses a module that holds a file with any other character in its name, such as a quote.
 	const accepted = "/!#$%&()+,-.=@[]^_{}~ 0123456789"
+
 	name := strings.Map(func(r rune) rune {
 		if unicode.IsLetter(r) || strings.ContainsRune(accepted, r) {
 			return r
@@ -76,6 +75,7 @@ func CaptureFile(test string) string {
 // It skips each file or directory that is named vendor, or whose name starts with . or _, such as an editor's lock.
 func Captures(root string) ([]string, error) {
 	var captures []string
+
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -83,7 +83,7 @@ func Captures(root string) ([]string, error) {
 
 		switch name := d.Name(); {
 		case name == "testdata": // Skips reports it, but it holds the captures.
-		case path != root && style.Skips(name): // The usual root is ".", which Skips reports too.
+		case path != root && order.Skips(name): // The usual root is ".", which Skips reports too.
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -101,7 +101,7 @@ func Captures(root string) ([]string, error) {
 // TestGone/a_case.txtar when the package declares no TestGone.
 //
 // Stale does not report the capture of a deleted subtest while its top-level test exists, since the source cannot
-// settle which subtests run. Delete that file by hand, since its messages still count as shown in [Unshown].
+// settle which subtests run. Delete that file by hand, since its messages still count as shown in [Messages].
 func Stale(root string) ([]string, error) {
 	captures, err := Captures(root)
 	if err != nil {
@@ -109,10 +109,12 @@ func Stale(root string) ([]string, error) {
 	}
 
 	var stale []string
+
 	for _, path := range captures {
 		// TestCart in the directory shop wrote shop/testdata/shown/TestCart/an_empty_cart.txtar.
 		dir, name, _ := strings.Cut(filepath.ToSlash(path), captureDir)
 		test, _, _ := strings.Cut(strings.TrimSuffix(name, captureExt), "/")
+
 		declared, err := declaresTest(filepath.FromSlash(dir), test)
 		if err != nil {
 			return nil, err
@@ -126,26 +128,8 @@ func Stale(root string) ([]string, error) {
 	return stale, nil
 }
 
-func captureLines(src string) []captureLine {
-	var lines []captureLine
-	state := ""
-	for i, line := range strings.Split(src, "\n") {
-		if m := stateLine.FindStringSubmatch(line); m != nil {
-			state = m[1]
-			continue
-		}
-
-		// The first line is the header that Capture writes, and not the program's text.
-		if i > 0 && strings.TrimSpace(line) != "" {
-			lines = append(lines, captureLine{state: state, text: line})
-		}
-	}
-
-	return lines
-}
-
 func declaresTest(dir, test string) (bool, error) {
-	for _, file := range style.Files(dir, "*_test.go") {
+	for _, file := range order.Files(dir, "*_test.go") {
 		f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
 		if err != nil {
 			return false, err
