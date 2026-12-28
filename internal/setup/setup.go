@@ -38,6 +38,9 @@ const (
 //go:embed files
 var files embed.FS
 
+var errNoMise = errors.New("mise is not on PATH, and it installs the tools that jig runs. " +
+	"Install it from https://mise.jdx.dev, then run this again")
+
 // The names under which each tool finds a project's own config.
 var (
 	golangciNames = []string{".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"}
@@ -236,8 +239,16 @@ func (p project) mentions(path, text string) bool {
 
 // name returns a full path as it is from the root, or as it is for a file elsewhere.
 func (p project) name(path string) string {
-	if rel, err := filepath.Rel(p.root, path); err == nil && filepath.IsLocal(rel) {
-		return rel
+	// mise follows links to a file, and the root may be the path of a link.
+	root, err := filepath.EvalSymlinks(p.root)
+	if err != nil {
+		root = p.root
+	}
+
+	for _, root := range []string{p.root, root} {
+		if rel, err := filepath.Rel(root, path); err == nil && filepath.IsLocal(rel) {
+			return rel
+		}
 	}
 
 	return path
@@ -245,18 +256,7 @@ func (p project) name(path string) string {
 
 // output runs a command and returns what it prints to stdout. The error holds what the command prints to stderr.
 func (p project) output(name string, args ...string) (string, error) {
-	cmd := p.command(name, args...)
-
-	var stderr bytes.Buffer
-
-	cmd.Stderr = &stderr
-
-	out, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("%s: %w\n%s", strings.Join(cmd.Args, " "), err, bytes.TrimSpace(stderr.Bytes()))
-	}
-
-	return string(out), nil
+	return output(p.command(name, args...))
 }
 
 // path returns the path of a file that name gives from the root. name may also be a full path, as git gives for a hook
@@ -461,8 +461,7 @@ func Init(version string, out io.Writer) error {
 	}
 
 	if _, err := exec.LookPath("mise"); err != nil {
-		return errors.New("mise is not on PATH, and it installs the tools that jig runs. " +
-			"Install it from https://mise.jdx.dev, then run this again")
+		return errNoMise
 	}
 
 	generated := []string{"go.mod", "go.sum", ".config/mise/mise.lock", "mise.lock", vendored}
@@ -547,4 +546,18 @@ func open(out io.Writer) (project, error) {
 	p.root = filepath.Dir(mod)
 
 	return p, nil
+}
+
+// output runs cmd as the method does.
+func output(cmd *exec.Cmd) (string, error) {
+	var stderr bytes.Buffer
+
+	cmd.Stderr = &stderr
+
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("%s: %w\n%s", strings.Join(cmd.Args, " "), err, bytes.TrimSpace(stderr.Bytes()))
+	}
+
+	return string(out), nil
 }

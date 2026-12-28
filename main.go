@@ -10,6 +10,8 @@
 //	jig init              set this repository up, or bring it up to date after an upgrade of jig
 //	jig check             check the whole repository, and change nothing
 //	jig fix [file ...]    fix what a tool can in the files you name, or in all
+//	jig test [argument ...]
+//	                      run the tests alone, as jig check does; it takes what go test takes, such as a package
 //	jig sort [-l] [path ...]
 //	                      put the declarations of each Go file in order; with -l, only list the files that are not
 //	jig strings           list each message that the program shows, and the capture that shows it
@@ -36,9 +38,36 @@
 //
 // # Check
 //
-// jig check runs go mod tidy -diff, jig sort -l, golangci-lint, rumdl and go test ./..., and exits 1 if one of them
+// jig check runs go mod tidy -diff, jig sort -l, golangci-lint, rumdl and the tests, and exits 1 if one of them
 // finds a problem. It takes golangci-lint and rumdl from mise. It also fails if one of jig's own files is not as this
 // version of jig writes it.
+//
+// # Tests
+//
+// Go does not run the tests of a package again if they passed with the same code, the same files and the same
+// variables. jig check and jig test make that hold in each checkout, shell, git hook and CI job of one machine. They
+// run go test -trimpath, and the tests see only these variables:
+//
+//   - what mise env prints for the project, such as each variable under [env] in mise.toml
+//   - HOME, GOCACHE, GOENV, GOMODCACHE, GOPATH and MISE_DATA_DIR
+//   - PATH, with go, the project's tools, mise and its shims, and the directories of the system and of Homebrew
+//
+// So a test that needs another variable fails until mise.toml sets it. That may take the value from the shell:
+//
+//	[env]
+//	SHOP_DB = "{{env.SHOP_DB}}"
+//
+// This runs the tests of one package, and jig check then does not run them again:
+//
+//	$ go tool jig test ./store
+//
+// With no argument, jig test runs all. Of the flags of go test, only a run without any counts for jig check.
+//
+// Go does run a test again in a new checkout if it opens a file of its module, as package capture does, since Go goes
+// by the file's path and time. Embed a file that a test only reads to avoid that.
+//
+// Under -trimpath, runtime.Caller gives a path that starts with the module's, and not with the checkout's. So find a
+// file from the working directory, which is that of the test's package.
 //
 // # Order of declarations
 //
@@ -114,6 +143,7 @@ const usage = `usage: go tool jig <command>
   init                 set this repository up, or bring it up to date after an upgrade of jig
   check                check the whole repository, and change nothing
   fix [file ...]       fix what a tool can in the files you name, or in all
+  test [argument ...]  run the tests alone, as check does; it takes what go test takes, such as a package
   sort [-l] [path ...] put the declarations of each Go file in order; with -l, only list the files that are not
   strings              list each message that the program shows, and the capture that shows it
   hook                 fix and check the staged files; git runs it before each commit
@@ -132,6 +162,11 @@ func main() {
 	command, args := flags.Arg(0), []string(nil)
 	if flags.NArg() > 0 {
 		args = flags.Args()[1:]
+	}
+
+	// go test reads what follows, flags too.
+	if command == "test" {
+		exit(setup.Test(args, os.Stdout))
 	}
 
 	// Only sort takes a flag, and only sort and fix take names.
@@ -165,6 +200,11 @@ func main() {
 		os.Exit(2)
 	}
 
+	exit(err)
+}
+
+// exit ends the program with the status that err asks for.
+func exit(err error) {
 	if errors.Is(err, setup.ErrFound) {
 		os.Exit(1)
 	}
@@ -172,6 +212,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+
+	os.Exit(0)
 }
 
 func listMessages() error {

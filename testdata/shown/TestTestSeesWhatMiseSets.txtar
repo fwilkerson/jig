@@ -1,0 +1,11 @@
+TestTestSeesWhatMiseSets shows each state below. go test writes this file again on each run.
+-- a test that needs a variable of the shell --
+$ go tool jig test
+--- FAIL: TestDB (0.00s)
+    db_test.go:10: SHOP_DB is not set
+FAIL
+FAIL	example.com/shop	0.00s
+FAIL
+
+jig: tests see only a few of the variables that are set here. Set another that they need under [env] in mise.toml.
+And the paths that runtime.Caller gives are not on disk, so tests have to find files from their working directory.

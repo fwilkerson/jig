@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -205,6 +206,33 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// TestPassedTestsDoNotRunAgain passes a test alone, and then checks another worktree from another environment. The test
+// depends on every variable that it sees.
+func TestPassedTestsDoNotRunAgain(t *testing.T) {
+	r := newRepo(t)
+	r.write("seen/seen_test.go", "package seen\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\n"+
+		"func TestSeen(*testing.T) {\n\tfor _, v := range os.Environ() {\n\t\tname, _, _ := strings.Cut(v, \"=\")\n"+
+		"\t\tos.Getenv(name)\n\t}\n}\n")
+	r.init()
+	r.git("add", "-A")
+	r.git("commit", "--no-verify", "-m", "set up")
+
+	if out, err := r.jig("test", "./seen"); err != nil {
+		t.Fatalf("jig test = %v:\n%s", err, out)
+	}
+
+	other := repo{t, filepath.Join(t.TempDir(), "other")}
+	r.git("worktree", "add", "-q", other.dir)
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("SHOP_SESSION", "2")
+	t.Setenv("PATH", t.TempDir()+":"+os.Getenv("PATH"))
+
+	out, err := other.jig("check")
+	if err != nil || !regexp.MustCompile(`ok .*/seen\s+\(cached\)`).MatchString(out) {
+		t.Errorf("jig check = %v, want it to pass without running the test again:\n%s", err, out)
+	}
+}
+
 func TestSort(t *testing.T) {
 	const (
 		unsorted    = "package cart\n\nfunc parse() {}\n\nfunc Checkout() {}\n"
@@ -247,6 +275,30 @@ func TestStrings(t *testing.T) {
 	}
 
 	capture.Text(t, "a message in a capture whose test is gone, and one in no capture", "$ go tool jig strings\n"+out)
+}
+
+// TestTestSeesWhatMiseSets fails a test for want of a variable, and passes it once mise.toml sets that, as the output
+// of the failure says.
+func TestTestSeesWhatMiseSets(t *testing.T) {
+	r := newRepo(t)
+	r.write("db_test.go", "package shop\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestDB(t *testing.T) {\n"+
+		"\tif os.Getenv(\"SHOP_DB\") == \"\" {\n\t\tt.Error(\"SHOP_DB is not set\")\n\t}\n}\n")
+	t.Setenv("SHOP_DB", "here")
+
+	out, err := r.jig("test")
+	if err == nil {
+		t.Error("jig test passed without the variable in mise.toml, want a failure")
+	}
+
+	capture.Text(t, "a test that needs a variable of the shell", "$ go tool jig test\n"+
+		regexp.MustCompile(`\d+\.\d+s`).ReplaceAllString(out, "0.00s"))
+
+	r.write("mise.toml", "[env]\nSHOP_DB = \"{{env.SHOP_DB}}\"\n")
+	t.Setenv("MISE_TRUSTED_CONFIG_PATHS", "/") // mise asks for trust in a config with variables
+
+	if out, err := r.jig("test"); err != nil {
+		t.Errorf("jig test = %v with the variable in mise.toml:\n%s", err, out)
+	}
 }
 
 func TestUsage(t *testing.T) {

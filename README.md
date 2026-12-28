@@ -6,6 +6,7 @@ One standard for each Go project. A commit fixes what a tool can fix, and one ch
 jig init      sets a repository up, and brings it up to date after an upgrade of jig
 git commit    puts declarations in order, spaces statements, wraps Markdown, and stops at a mistake
 jig check     runs every check: golangci-lint, the order of declarations, rumdl, go mod tidy, go test
+jig test      runs the tests alone, as jig check does, so that a pass counts for both
 jig strings   lists each message that the program shows its users, and the capture that shows it
 ```
 
@@ -69,6 +70,35 @@ It also stops where it would have to fix a file that is only partly staged, sinc
 wrong place. Nothing changes then, and the output says what to do.
 
 `mise run fix` fixes the whole repository, or the files you name.
+
+## Test
+
+Tests that passed do not run again for the same content, in any checkout or shell on your machine. To run those of one
+package, use `go tool jig test` with what `go test` takes. `jig check` then does not run them again:
+
+```sh
+go tool jig test ./store
+```
+
+For this, tests see only a few variables, and none that just your shell has. Set what a test needs in `mise.toml`:
+
+```toml
+[env]
+SHOP_ENV = "test"
+SHOP_DB = "{{env.SHOP_DB}}" # from the shell, which has to set it
+```
+
+mise asks for trust in such a config. In a new clone, run `mise run check` or `mise trust` first.
+
+Go runs a test again in a new checkout if it opens a file of the module, such as one in `testdata`. Package `capture`
+does so. Embed a file that your test only reads, and a pass counts there too:
+
+```go
+//go:embed testdata/order.json
+var order []byte
+```
+
+`go doc github.com/fwilkerson/jig` lists what tests see.
 
 ## Save what your program shows
 

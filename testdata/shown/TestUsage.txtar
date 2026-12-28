@@ -6,6 +6,7 @@ usage: go tool jig <command>
   init                 set this repository up, or bring it up to date after an upgrade of jig
   check                check the whole repository, and change nothing
   fix [file ...]       fix what a tool can in the files you name, or in all
+  test [argument ...]  run the tests alone, as check does; it takes what go test takes, such as a package
   sort [-l] [path ...] put the declarations of each Go file in order; with -l, only list the files that are not
   strings              list each message that the program shows, and the capture that shows it
   hook                 fix and check the staged files; git runs it before each commit
