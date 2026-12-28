@@ -18,7 +18,7 @@ $ go tool jig release v0.5.0 notes.md
 [try-release] $ ./try.sh v0.5.0
 v0.5.0 does not start
 [try-release] ERROR task failed
-jig: stopped at try-release: v0.5.0 is out at https://github.com/ada/shop/releases/tag/v0.5.0, and does not work, as shown above. It needs a next version with a fix. If only the try was at fault, run the same command again
+jig: stopped at try-release: v0.5.0 is out at https://github.com/ada/shop/releases/tag/v0.5.0, and does not work, as shown above. It needs a next version with a fix. If only the try was at fault, run the same command again, or after a commit, mise run try-release v0.5.0
 -- only the try is left --
 $ go tool jig release v0.5.0 notes.md
 jig: v0.5.0 is out, and try-release passed. See https://github.com/ada/shop/releases/tag/v0.5.0

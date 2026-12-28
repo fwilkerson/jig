@@ -113,11 +113,13 @@ var signature = regexp.MustCompile(`(?m)^-----BEGIN (PGP SIGNATURE|PGP MESSAGE|S
 
 // release is a release of a commit, with what of it exists already.
 type release struct {
-	root      string
-	version   string
-	notes     string
-	notesPath string
-	commit    string
+	root string
+	// gitHubRepo is the repository that origin names, such as ada/shop, or empty if only gh can tell.
+	gitHubRepo string
+	version    string
+	notes      string
+	notesPath  string
+	commit     string
 
 	mainPushed bool
 	tagged     bool // there is a tag in this clone
@@ -161,6 +163,10 @@ func (r *release) checkVersion(refs map[string]string) error {
 // combined runs a command in the root, and returns all that it prints.
 func (r *release) combined(ctx context.Context, name string, args ...string) (string, error) {
 	out, err := r.command(ctx, name, args...).CombinedOutput()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // the command passed, and left a process behind that holds its output open
+	}
+
 	return string(out), err
 }
 
@@ -170,6 +176,10 @@ func (r *release) command(ctx context.Context, name string, args ...string) *exe
 	// A command may have started others, as git does with a hook, and has to end them.
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	cmd.WaitDelay = 5 * time.Second
+
+	if name == "gh" && r.gitHubRepo != "" {
+		cmd.Env = append(cmd.Environ(), "GH_REPO="+r.gitHubRepo) // it might pick another remote than origin
+	}
 
 	return cmd
 }
@@ -252,7 +262,8 @@ func (r *release) findTag(ctx context.Context, refs map[string]string) error {
 		message = message[:at[0]]
 	}
 
-	advice := "It stays as it is, so choose the next version"
+	advice := fmt.Sprintf("It stays there, so choose the next version for what came since. If GitHub has no release "+
+		"%s yet, run gh release create %[1]s --verify-tag --notes-file %s", r.version, r.notesPath)
 	if !pushed {
 		advice = fmt.Sprintf("It was never pushed. If nobody needs it, run git tag -d %s, and this command again",
 			r.version)
@@ -391,7 +402,8 @@ func (r *release) try(ctx context.Context) (string, error) {
 	out, err := r.combined(ctx, "mise", "run", TryTask, r.version)
 	if err != nil {
 		return out, fmt.Errorf("%s is out at %s, and does not work, as shown above. It needs a next version "+
-			"with a fix. If only the try was at fault, run the same command again", r.version, r.url)
+			"with a fix. If only the try was at fault, run the same command again, or after a commit, mise run %s %s",
+			r.version, r.url, TryTask, r.version)
 	}
 
 	return "", nil
@@ -424,6 +436,17 @@ func (r *release) workflows(ctx context.Context) (workflows, error) {
 	}
 
 	return wanted, nil
+}
+
+// gitHubRepo returns the owner and name of the repository on github.com that the URL of a remote names. It returns
+// nothing for another host, which may be an alias in the config of ssh that only gh can resolve.
+func gitHubRepo(remoteURL string) string {
+	at := regexp.MustCompile(`^(?:\w+://)?(?:[^@/]+@)?(?:ssh\.)?github\.com(?::\d+/|[:/])/*([^/]+/[^/]+?)(?:\.git)?/*$`)
+	if m := at.FindStringSubmatch(remoteURL); m != nil {
+		return m[1]
+	}
+
+	return ""
 }
 
 // isVersion reports whether v is written as vX.Y.Z.
@@ -468,6 +491,13 @@ func prepare(ctx context.Context, version, notesPath string) (*release, error) {
 	}
 
 	r.root = strings.TrimSpace(top)
+
+	origin, err := r.git(ctx, "remote", "get-url", remote)
+	if err != nil {
+		return nil, err
+	}
+
+	r.gitHubRepo = gitHubRepo(strings.TrimSpace(origin))
 
 	current, err := r.git(ctx, "branch", "--show-current")
 	if err != nil {
