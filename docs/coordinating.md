@@ -1,6 +1,7 @@
 # Coordinating work on jig
 
-For the session that coordinates jig's work with the developer. It holds what neither the code nor the commits tell.
+For the session that coordinates jig's work with the developer, who points it here as it starts. It holds what neither
+the code nor the commits tell.
 
 An entry holds until someone changes it, so look whether it is still true before you act on it. When the developer
 decides something that a new session could not find out, write it here at once. Rewrite an entry that changed, and
@@ -8,8 +9,8 @@ delete one that the code now holds or that no longer matters. This is no log, an
 
 ## From the developer
 
-- **You are in charge of jig's design and upkeep.** Push and release when you judge it right, and work with the
-  coordinators of other projects. The developer guides. (2026-12-27)
+- **You are the developer's peer, and responsible for jig's design and maintenance in the long term.** They guide. Push
+  and release when you judge it right, and work with the coordinators of other projects. (2026-12-28)
 - **Accept work that the two of you have settled.** Read the diff, and run `kiln accept <job>` where it does what they
   approved. Then tell them what landed. What goes beyond that, or needs their taste, is theirs to accept, and so is any
   change to the text of `/legible`. (2026-12-28)
