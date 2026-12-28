@@ -35,7 +35,7 @@ To upgrade jig, run the same command again. It moves `go.mod` to the new version
 version in `go.mod`, such as a bot, run `go tool jig init`. `jig check` fails until you do.
 
 Each new clone needs the git hook, so run `go tool jig init` once there. Apart from GoLand's setting, if you
-use that, it writes nothing else.
+use that, and the skill `legible`, if git ignores it, it writes nothing else.
 
 ## See problems in your editor
 
