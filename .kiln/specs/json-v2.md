@@ -21,7 +21,9 @@ package with it.
 4. `jig release` still finds the task `build-release` of a project, and still stops at a release that is a draft on
    GitHub.
 5. In a project on Go 1.27.2 that upgrades to this jig, `go.mod` then asks for 1.27.5, `go tool jig init` writes that
-   version into `.config/mise/conf.d/jig.toml`, and `jig check` passes.
+   version into `.config/mise/conf.d/jig.toml`, and `jig check` passes. Where `GOTOOLCHAIN` is `local`, the command that
+   upgrades needs `GOTOOLCHAIN=auto` before it, or Go stops it. `bugs/an-upgrade-of-jig-stops-where-go-stays-local.md`
+   reports that.
 6. `mise run check` passes and keeps to its limit in CLAUDE.md. On 28 December it took 3.5 to 4.2 seconds after a change
    to one package.
 
