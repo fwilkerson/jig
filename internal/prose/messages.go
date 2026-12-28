@@ -1,19 +1,12 @@
 package prose
 
 import (
-	"bytes"
 	"cmp"
-	"encoding/json"
-	"fmt"
 	"go/ast"
 	"go/constant"
-	"go/importer"
-	"go/parser"
 	"go/token"
 	"go/types"
-	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -21,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/fwilkerson/jig/internal/order"
+	"github.com/fwilkerson/jig/internal/typed"
 )
 
 // Internal is a comment that keeps a message out of what [Messages] returns. Write it for a message that no user sees,
@@ -51,12 +45,6 @@ type function struct {
 	body   *ast.BlockStmt
 }
 
-type listedPackage struct {
-	ImportPath, Dir, Export string
-	GoFiles, CgoFiles       []string
-	DepOnly                 bool
-}
-
 type paramKey struct {
 	function string
 	index    int
@@ -75,12 +63,7 @@ type shownVars struct {
 	fields map[string]bool
 }
 
-type typedPackage struct {
-	fset  *token.FileSet
-	types *types.Package
-	info  *types.Info
-	files []*ast.File
-}
+type typedPackage struct{ typed.Package }
 
 func (m Message) hasLetter() bool {
 	return strings.ContainsFunc(strings.Join(m.parts(), ""), unicode.IsLetter)
@@ -124,7 +107,7 @@ func (m Message) parts() []string {
 }
 
 func (p typedPackage) constantText(e ast.Expr) (string, bool) {
-	value := p.info.Types[e].Value
+	value := p.Info.Types[e].Value
 	if value == nil || value.Kind() != constant.String {
 		return "", false
 	}
@@ -135,17 +118,17 @@ func (p typedPackage) constantText(e ast.Expr) (string, bool) {
 func (p typedPackage) functions() []function {
 	var found []function
 
-	for _, f := range p.files {
+	for _, f := range p.Files {
 		for n := range ast.Preorder(f) {
 			if decl, ok := n.(*ast.FuncDecl); ok && decl.Body != nil {
-				fn := p.info.Defs[decl.Name].(*types.Func)
+				fn := p.Info.Defs[decl.Name].(*types.Func)
 				found = append(found, function{p.key(fn), fn.Signature().Params(), decl.Body})
 			}
 
 			// No call can reach a func that is assigned to _.
 			if name, lit := namedFuncLit(n); lit != nil && name.Name != "_" {
-				obj := cmp.Or(p.info.Defs[name], p.info.Uses[name])
-				params := p.info.Types[lit].Type.(*types.Signature).Params()
+				obj := cmp.Or(p.Info.Defs[name], p.Info.Uses[name])
+				params := p.Info.Types[lit].Type.(*types.Signature).Params()
 				found = append(found, function{p.key(obj), params, lit.Body})
 			}
 		}
@@ -161,13 +144,13 @@ func (p typedPackage) key(obj types.Object) string {
 		return fn.Origin().FullName()
 	}
 
-	return "var " + p.fset.PositionFor(obj.Pos(), false).String()
+	return "var " + p.Fset.PositionFor(obj.Pos(), false).String()
 }
 
 func (p typedPackage) message(e shownExpr) (token.Pos, Message) {
 	if text, ok := p.constantText(e.expr); ok {
 		pos := e.expr.Pos()
-		if c, ok := p.object(e.expr).(*types.Const); ok && c.Pkg() == p.types {
+		if c, ok := p.Object(e.expr).(*types.Const); ok && c.Pkg() == p.Types {
 			pos = c.Pos()
 		}
 
@@ -203,8 +186,8 @@ func (p typedPackage) messages(shown shownVars) []Message {
 
 	indexes := map[token.Pos]int{}
 
-	for _, f := range p.files {
-		src, _ := os.ReadFile(p.fset.File(f.Pos()).Name())
+	for _, f := range p.Files {
+		src, _ := os.ReadFile(p.Fset.File(f.Pos()).Name())
 		if order.Generated(src) {
 			continue
 		}
@@ -214,7 +197,7 @@ func (p typedPackage) messages(shown shownVars) []Message {
 		for _, e := range p.shownExprs(f, shown) {
 			pos, msg := p.message(e)
 
-			at := p.fset.PositionFor(pos, false)
+			at := p.Fset.PositionFor(pos, false)
 			if internal[at.Line] || !msg.hasLetter() {
 				continue
 			}
@@ -234,19 +217,8 @@ func (p typedPackage) messages(shown shownVars) []Message {
 	return msgs
 }
 
-func (p typedPackage) object(e ast.Expr) types.Object {
-	switch e := ast.Unparen(e).(type) {
-	case *ast.Ident:
-		return p.info.Uses[e]
-	case *ast.SelectorExpr:
-		return p.info.Uses[e.Sel]
-	}
-
-	return nil
-}
-
 func (p typedPackage) shownArgs(call *ast.CallExpr, shown shownVars) []shownExpr {
-	obj := p.object(call.Fun)
+	obj := p.Object(call.Fun)
 	if obj == nil {
 		return nil
 	}
@@ -294,11 +266,11 @@ func (p typedPackage) shownExprs(root ast.Node, shown shownVars) []shownExpr {
 		case *ast.CallExpr:
 			exprs = append(exprs, p.shownArgs(n, shown)...)
 		case *ast.CompositeLit:
-			st, _ := p.info.Types[n].Type.Underlying().(*types.Struct)
+			st, _ := p.Info.Types[n].Type.Underlying().(*types.Struct)
 			for i, elt := range n.Elts {
 				if kv, ok := elt.(*ast.KeyValueExpr); ok {
 					name, _ := kv.Key.(*ast.Ident)
-					addIfShown(p.info.Uses[name], kv.Value)
+					addIfShown(p.Info.Uses[name], kv.Value)
 				} else if st != nil {
 					addIfShown(st.Field(i), elt)
 				}
@@ -306,7 +278,7 @@ func (p typedPackage) shownExprs(root ast.Node, shown shownVars) []shownExpr {
 		case *ast.AssignStmt:
 			if len(n.Lhs) == len(n.Rhs) {
 				for i, target := range n.Lhs {
-					addIfShown(p.object(target), n.Rhs[i])
+					addIfShown(p.Object(target), n.Rhs[i])
 				}
 			}
 		}
@@ -334,9 +306,14 @@ func Messages(root string) ([]Message, error) {
 		return nil, err
 	}
 
-	pkgs, err := loadModule(root)
+	loaded, err := typed.Load(root, "./...")
 	if err != nil {
 		return nil, err
+	}
+
+	pkgs := make([]typedPackage, len(loaded))
+	for i, p := range loaded {
+		pkgs[i] = typedPackage{p}
 	}
 
 	states, err := capturedStates(root)
@@ -444,7 +421,7 @@ func findShownVars(pkgs []typedPackage) shownVars {
 			for _, fn := range p.functions() {
 				for _, e := range p.shownExprs(fn.body, shown) {
 					for _, operand := range operands(e.expr) {
-						added = show(fn, p.object(operand), e.isFormat) || added
+						added = show(fn, p.Object(operand), e.isFormat) || added
 					}
 				}
 			}
@@ -475,56 +452,6 @@ func internalLines(src string) map[int]bool {
 	}
 
 	return lines
-}
-
-func loadModule(root string) ([]typedPackage, error) {
-	// -export compiles each package, so the types of an import come from a file and not from its source.
-	cmd := exec.Command("go", "list", "-e", "-export", "-deps",
-		"-json=ImportPath,Dir,Export,GoFiles,CgoFiles,DepOnly", "./...")
-	cmd.Dir = root
-
-	var stderr strings.Builder
-
-	cmd.Stderr = &stderr
-
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("go list: %w\n%s", err, stderr.String())
-	}
-
-	var listed []listedPackage
-
-	exports := map[string]string{}
-
-	for dec := json.NewDecoder(bytes.NewReader(out)); dec.More(); {
-		var p listedPackage
-		if err := dec.Decode(&p); err != nil {
-			return nil, err
-		}
-
-		listed = append(listed, p)
-		exports[p.ImportPath] = p.Export
-	}
-
-	fset := token.NewFileSet()
-	imp := importer.ForCompiler(fset, "gc", func(path string) (io.ReadCloser, error) { return os.Open(exports[path]) })
-
-	var pkgs []typedPackage
-
-	for _, p := range listed {
-		if p.DepOnly {
-			continue
-		}
-
-		typed, err := typeCheck(fset, imp, p)
-		if err != nil {
-			return nil, err
-		}
-
-		pkgs = append(pkgs, typed)
-	}
-
-	return pkgs, nil
 }
 
 func namedFuncLit(n ast.Node) (*ast.Ident, *ast.FuncLit) {
@@ -589,25 +516,3 @@ func showsText(fn types.Object, param *types.Var) bool {
 
 // singleSpaced lets a message match a capture in which the program wrapped the message over two lines.
 func singleSpaced(s string) string { return strings.Join(strings.Fields(s), " ") }
-
-func typeCheck(fset *token.FileSet, imp types.Importer, p listedPackage) (typedPackage, error) {
-	typed := typedPackage{fset: fset, info: &types.Info{
-		Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{},
-		Uses: map[*ast.Ident]types.Object{},
-	}}
-	for _, name := range slices.Concat(p.GoFiles, p.CgoFiles) {
-		f, err := parser.ParseFile(fset, filepath.Join(p.Dir, name), nil, parser.ParseComments)
-		if err != nil {
-			return typed, err
-		}
-
-		typed.files = append(typed.files, f)
-	}
-
-	var err error
-
-	conf := types.Config{Importer: imp, FakeImportC: true}
-	typed.types, err = conf.Check(p.ImportPath, fset, typed.files, typed.info)
-
-	return typed, err
-}

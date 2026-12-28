@@ -206,6 +206,59 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// TestOnce lists isEmpty and Cart.add alone for a change that also moves a function, and adds one that has two callers,
+// one that is passed on without a call, and one that calls itself.
+func TestOnce(t *testing.T) {
+	const moved = "func label() string { return \"cart\" }\n"
+
+	r := newRepo(t)
+	r.write("a.go", "package shop\n\nfunc Name() string { return label() }\n\n"+moved)
+	r.git("add", "-A")
+	r.git("commit", "-m", "set up")
+	r.write("a.go", "package shop\n\nfunc Name() string { return label() }\n")
+	r.write("b.go", "package shop\n\n"+moved)
+	r.write("cart.go", "package shop\n\ntype Cart struct{ sums []int }\n\n"+
+		"func (c *Cart) Total(items []int) int {\n\tif isEmpty(items) {\n\t\treturn twice(0)\n\t}\n\n"+
+		"\tc.add(apply(items[0], twice))\n\n\treturn twice(count(3)) + apply(1, half)\n}\n\n"+
+		"func (c *Cart) add(sum int) { c.sums = append(c.sums, sum) }\n\n"+
+		"func apply(n int, f func(int) int) int { return f(n) }\n\n"+
+		"func count(n int) int {\n\tif n == 0 {\n\t\treturn 0\n\t}\n\n\treturn count(n - 1)\n}\n\n"+
+		"func half(n int) int { return n / 2 }\n\n"+
+		"func isEmpty(items []int) bool { return len(items) == 0 }\n\n"+
+		"func twice(n int) int { return 2 * n }\n")
+	r.write("cart_test.go", "package shop\n\nimport \"testing\"\n\nfunc TestEmpty(*testing.T) { isEmpty(nil) }\n")
+	r.git("add", "-A")
+	r.git("commit", "-m", "count a cart")
+
+	show := func(state, arg, want string, fails bool) {
+		t.Helper()
+
+		out, err := r.jig("once", arg)
+		if (err != nil) != fails || out != want {
+			t.Errorf("%s: jig once %s = %v with\n%s\nwant failure = %t with\n%s", state, arg, err, out, fails, want)
+		}
+
+		capture.Text(t, state, "$ go tool jig once "+arg+"\n"+out)
+	}
+
+	const added = "cart.go:15: Cart.add, called at cart.go:10 in Cart.Total\n" +
+		"cart.go:29: isEmpty, called at cart.go:6 in Cart.Total\n"
+
+	show("a range of commits, with a comma as in a sentence", "HEAD~1...HEAD,", added, false)
+	show("the directory of a package", ".", "b.go:3: label, called at a.go:3 in Name\n"+added, false)
+
+	r.write("cart.go", "package shop\n")
+	show("a range that ends before the changes in the checkout", "HEAD~1..HEAD", "jig: the Go files here differ from those at the "+
+		"end of HEAD~1..HEAD. Commit your changes, or check that end out\n", true)
+	show("neither a directory nor a commit", "crat", "jig: \"crat\" is neither a directory nor a commit of this repository\n", true)
+
+	r.git("checkout", "-q", "cart.go")
+	r.write("README.md", "# Shop\n")
+	r.write("cart_test.go", "package shop\n")
+	r.git("commit", "-q", "-a", "-m", "say less")
+	show("a change of Markdown and tests", "HEAD~1..HEAD", "There is no Go code outside of tests in HEAD~1..HEAD.\n", false)
+}
+
 // TestPassedTestsDoNotRunAgain passes a test alone, and then checks another worktree from another environment. The test
 // depends on every variable that it sees.
 func TestPassedTestsDoNotRunAgain(t *testing.T) {

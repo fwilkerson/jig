@@ -8,6 +8,7 @@ git commit    puts declarations in order, spaces statements, wraps Markdown, and
 jig check     runs every check: golangci-lint, the order of declarations, rumdl, go mod tidy, go test
 jig test      runs the tests alone, as jig check does, so that a pass counts for both
 jig strings   lists each message that the program shows its users, and the capture that shows it
+jig once      lists each private function with one caller that a change touches
 ```
 
 golangci-lint, rumdl, lefthook and mise do most of the work. jig brings one config for them, and adds the order of
@@ -123,6 +124,18 @@ order/page.go:12: "Your bag is empty.", in no capture
 ```
 
 Read the list to find wording that you disagree with, or that need not be there. A message in no capture fails nothing.
+
+## Look at small functions
+
+A private function with one caller is worth the hop only where the caller reads better for it. No tool can say where
+that is so, but `jig once` lists the functions to look at, for a range of commits or for the directory of a package:
+
+```text
+$ go tool jig once main...HEAD
+order/order.go:31: Order.addTax, called at order/order.go:58 in Order.total
+```
+
+A function in this list is no problem, and `jig check` says nothing of it.
 
 ## License
 

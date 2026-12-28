@@ -8,3 +8,7 @@ Other modules require this one. A change to an exported name, a flag or an outpu
 
 Where the session has an `LSP` tool, prefer it to text search for a definition, references or implementations in Go
 code.
+
+When you changed Go code outside of tests, commit, and run the skill `legible` once with the range of your work, such as
+`main...HEAD`. Do so before `/code-review`, so that this one sees your fixes. List in your report each thing that it
+raised, and whether you fixed it or why not.

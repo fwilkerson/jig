@@ -1,0 +1,19 @@
+TestOnce shows each state below. go test writes this file again on each run.
+-- a range of commits, with a comma as in a sentence --
+$ go tool jig once HEAD~1...HEAD,
+cart.go:15: Cart.add, called at cart.go:10 in Cart.Total
+cart.go:29: isEmpty, called at cart.go:6 in Cart.Total
+-- the directory of a package --
+$ go tool jig once .
+b.go:3: label, called at a.go:3 in Name
+cart.go:15: Cart.add, called at cart.go:10 in Cart.Total
+cart.go:29: isEmpty, called at cart.go:6 in Cart.Total
+-- a range that ends before the changes in the checkout --
+$ go tool jig once HEAD~1..HEAD
+jig: the Go files here differ from those at the end of HEAD~1..HEAD. Commit your changes, or check that end out
+-- neither a directory nor a commit --
+$ go tool jig once crat
+jig: "crat" is neither a directory nor a commit of this repository
+-- a change of Markdown and tests --
+$ go tool jig once HEAD~1..HEAD
+There is no Go code outside of tests in HEAD~1..HEAD.

@@ -15,6 +15,7 @@
 //	jig sort [-l] [path ...]
 //	                      put the declarations of each Go file in order; with -l, only list the files that are not
 //	jig strings           list each message that the program shows, and the capture that shows it
+//	jig once <range|dir>  list each private function with one caller that a change touches, or that a package has
 //	jig hook              fix and check the staged files; git runs it before each commit
 //
 // jig init adds jig to go.mod as a tool, so from then on a project runs its own version with go tool jig.
@@ -125,6 +126,23 @@
 //
 // To leave out a message that no user sees, write the comment //jig:internal at the end of its line, or alone on the
 // line above.
+//
+// # Functions with one caller
+//
+// jig once lists the private functions and methods that one place calls, so that a reader can ask of each whether it is
+// worth the hop:
+//
+//	$ go tool jig once main...HEAD
+//	order/order.go:31: Order.addTax, called at order/order.go:58 in Order.total
+//
+// The list is where to look, and no list of problems, so jig check does not run it.
+//
+// jig once takes a range of commits, and lists the functions that the range adds or changes. The Go files in the
+// checkout must be as the range ends. With one commit, it compares that with the files in the checkout. It also takes
+// the directory of a package, and lists all of its functions with one caller. A comma may follow either.
+//
+// Calls in tests do not count. The list leaves out a function that only moved, one that the code also uses without a
+// call, such as a callback, and those in generated files. The code must compile.
 package main
 
 import (
@@ -137,6 +155,7 @@ import (
 	"runtime/debug"
 	"strings"
 
+	"github.com/fwilkerson/jig/internal/once"
 	"github.com/fwilkerson/jig/internal/order"
 	"github.com/fwilkerson/jig/internal/prose"
 	"github.com/fwilkerson/jig/internal/setup"
@@ -150,6 +169,7 @@ const usage = `usage: go tool jig <command>
   test [argument ...]  run the tests alone, as check does; it takes what go test takes, such as a package
   sort [-l] [path ...] put the declarations of each Go file in order; with -l, only list the files that are not
   strings              list each message that the program shows, and the capture that shows it
+  once <range|dir>     list each private function with one caller that a change touches, or that a package has
   hook                 fix and check the staged files; git runs it before each commit
 
 go doc github.com/fwilkerson/jig says more.
@@ -173,14 +193,15 @@ func main() {
 		exit(setup.Test(args, os.Stdout, os.Stderr))
 	}
 
-	// Only sort takes a flag, and only sort and fix take names.
+	// Only sort takes a flag. Only sort and fix take names, and once takes one.
 	list := false
 	if command == "sort" {
 		flags.BoolVar(&list, "l", false, "")
 	}
 
 	_ = flags.Parse(args)
-	if flags.NArg() > 0 && command != "sort" && command != "fix" {
+	if command == "once" && flags.NArg() != 1 ||
+		flags.NArg() > 0 && command != "sort" && command != "fix" && command != "once" {
 		command = ""
 	}
 
@@ -197,6 +218,8 @@ func main() {
 		err = sortFiles(flags.Args(), list)
 	case "strings":
 		err = listMessages()
+	case "once":
+		err = listCalledOnce(strings.TrimSuffix(flags.Arg(0), ","))
 	case "hook":
 		err = setup.Hook(os.Stdout)
 	default:
@@ -218,6 +241,39 @@ func exit(err error) {
 	}
 
 	os.Exit(0)
+}
+
+func listCalledOnce(where string) error {
+	find := once.Changed
+	if info, err := os.Stat(where); err == nil && info.IsDir() {
+		find = once.In
+	}
+
+	found, err := find(where)
+	if errors.Is(err, once.ErrNoCode) {
+		fmt.Printf("There is no Go code outside of tests in %s.\n", where)
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	if len(found) == 0 {
+		fmt.Printf("No private function in %s has just one caller.\n", where)
+	}
+
+	for _, f := range found {
+		fmt.Printf("%s:%d: %s, called at %s:%d", f.Path, f.Line, f.Name, f.CallPath, f.CallLine)
+
+		if f.Caller != "" {
+			fmt.Printf(" in %s", f.Caller)
+		}
+
+		fmt.Println()
+	}
+
+	return nil
 }
 
 func listMessages() error {

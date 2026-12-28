@@ -9,6 +9,7 @@ usage: go tool jig <command>
   test [argument ...]  run the tests alone, as check does; it takes what go test takes, such as a package
   sort [-l] [path ...] put the declarations of each Go file in order; with -l, only list the files that are not
   strings              list each message that the program shows, and the capture that shows it
+  once <range|dir>     list each private function with one caller that a change touches, or that a package has
   hook                 fix and check the staged files; git runs it before each commit
 
 go doc github.com/fwilkerson/jig says more.
