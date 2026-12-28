@@ -297,7 +297,7 @@ func (p project) passes(name string, args ...string) bool {
 	return p.runShown(p.command(name, args...))
 }
 
-// pick selects those of files that jig holds to its rules. That leaves out a generated file, a link, jig's own skill,
+// pick selects those of files that jig holds to its rules. That leaves out a generated file, a link, jig's skill,
 // which a project's rules for Markdown could change, and each file of a directory that go ignores, such as testdata.
 func (p project) pick(files []string) selection {
 	var s selection
@@ -309,7 +309,7 @@ func (p project) pick(files []string) selection {
 
 		switch path.Ext(name) {
 		case ".md", ".markdown":
-			if name == legibleSkill && p.ownLegible() == "" {
+			if name == legibleSkill && writtenByJig(p.read([]string{name})[name]) {
 				continue
 			}
 
