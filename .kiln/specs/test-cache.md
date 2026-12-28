@@ -9,8 +9,8 @@ The developer wants this fixed in jig, since it slows down all their Go projects
 - Tests that passed do not run again for the same content, wherever the check runs on that machine.
 - The tests can be run alone in the same way as the check runs them, for one package too, so that an agent's own run
   counts for the check.
-- A project whose tests need a variable can name it, and someone whose test fails without it learns that from the
-  output.
+- A project whose tests need a variable names it under `[env]` in its `mise.toml`, and someone whose test fails without
+  it learns that from the output.
 - The report says what takes the time of a check once all is cached. That was 4.3 seconds on kiln, of which
   golangci-lint took 0.4 to 0.9, and the sorter and rumdl 0.1 each. Mend what is needless and simple to mend.
 
@@ -31,8 +31,10 @@ The developer wants this fixed in jig, since it slows down all their Go projects
 ### 3. A test that needs a variable
 
 - **Given**: a project with a test that fails without a variable of its own, which is set where the check runs.
-- **When**: the check runs, first as it is, and then with the variable named as the output says.
-- **Then**: the first run fails and says that tests see only some variables, and how to name another. The second passes.
+- **When**: the check runs, first as it is, and then with the variable under `[env]` in `mise.toml`, as the
+  output says.
+- **Then**: the first run fails and says that tests see only some variables, and where to name another. The second
+  passes.
 
 ### 4. A test that fails
 
@@ -48,6 +50,13 @@ The developer wants this fixed in jig, since it slows down all their Go projects
 - **kiln has a way that works**, to learn from: the task `test` in its `mise.toml`, and `TestPassedTestsAreNotRunAgain`
   in `internal/checks`. Its tests see only `HOME`, a `PATH` of Go, mise and the system, `GOPATH`, `GOMODCACHE`,
   `GOCACHE` and `MISE_DATA_DIR`. In jig this is Go code, and not shell.
+- **mise is where a project names its variables**, and jig gets no setting of its own for it. All of the developer's
+  projects have their variables, tasks and tools in mise. So tests see jig's few variables and those that `mise env`
+  gives for the project, and nothing else from outside.
+- **What `mise env` does** (2026.12.12, tried): it prints what the config sets, with `PATH` and some variables of Go,
+  and not what the shell had. In a clone that nobody trusted, it fails on a config with `[env]`. `mise run` trusts the
+  config by itself, and a worktree of a trusted repository is trusted. So `mise run check` works there, and where
+  someone runs `go tool jig check` in such a clone, the output has to say what to do.
 - **Files that a test opens stay with each project.** The README says that embedding them makes a pass count elsewhere.
 - **A project with no setting of its own keeps working** after the upgrade, unless its tests read another variable.
 - `kiln` and `odh` are other repositories. Read them, and change nothing there.
