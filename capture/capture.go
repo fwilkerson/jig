@@ -70,7 +70,7 @@ func Text(t testing.TB, state, text string) {
 	}
 
 	if _, ok := shown.states[t]; !ok {
-		t.Cleanup(func() { write(t) })
+		t.Cleanup(func() { writeCapture(t) })
 	}
 
 	// go-cmp swaps in non-breaking spaces at random, which would change the capture on each run.
@@ -78,7 +78,8 @@ func Text(t testing.TB, state, text string) {
 	shown.states[t] = append(shown.states[t], prose.State{Name: state, Text: text})
 }
 
-func write(t testing.TB) {
+// writeCapture writes the states that t saved to its file in testdata/shown, unless t failed, and forgets them.
+func writeCapture(t testing.TB) {
 	shown.Lock()
 	states := shown.states[t]
 	delete(shown.states, t)
