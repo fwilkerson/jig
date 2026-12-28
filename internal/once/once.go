@@ -198,7 +198,7 @@ func calledOnce(paths []string, known map[string]bool) ([]Function, error) {
 	var found []Function
 
 	for _, p := range pkgs {
-		uses := usesOf(p)
+		uses := functionUses(p)
 
 		for _, f := range p.Files {
 			for _, decl := range f.Decls {
@@ -246,6 +246,35 @@ func commitHash(rev string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// functionUses returns each place in the package that names a function, by that function.
+func functionUses(p typed.Package) map[*types.Func][]use {
+	uses := map[*types.Func][]use{}
+
+	for _, f := range p.Files {
+		for _, decl := range f.Decls {
+			var caller *types.Func
+			if fn, ok := decl.(*ast.FuncDecl); ok {
+				caller, _ = p.Info.Defs[fn.Name].(*types.Func)
+			}
+
+			called := map[*ast.Ident]bool{}
+
+			for n := range ast.Preorder(decl) {
+				switch n := n.(type) {
+				case *ast.CallExpr: // which comes before the name it calls
+					called[calledName(n)] = true
+				case *ast.Ident:
+					if fn, ok := p.Info.Uses[n].(*types.Func); ok {
+						uses[fn.Origin()] = append(uses[fn.Origin()], use{n.Pos(), caller, called[n]})
+					}
+				}
+			}
+		}
+	}
+
+	return uses
+}
+
 func git(args ...string) (string, error) {
 	var stderr strings.Builder
 
@@ -290,33 +319,4 @@ func text(fset *token.FileSet, decl ast.Decl, src []byte) string {
 	}
 
 	return string(src[fset.PositionFor(start, false).Offset:fset.PositionFor(decl.End(), false).Offset])
-}
-
-// usesOf returns each place in the package that names one of its functions, by the function.
-func usesOf(p typed.Package) map[*types.Func][]use {
-	uses := map[*types.Func][]use{}
-
-	for _, f := range p.Files {
-		for _, decl := range f.Decls {
-			var caller *types.Func
-			if fn, ok := decl.(*ast.FuncDecl); ok {
-				caller, _ = p.Info.Defs[fn.Name].(*types.Func)
-			}
-
-			called := map[*ast.Ident]bool{}
-
-			for n := range ast.Preorder(decl) {
-				switch n := n.(type) {
-				case *ast.CallExpr: // which comes before the name it calls
-					called[calledName(n)] = true
-				case *ast.Ident:
-					if fn, ok := p.Info.Uses[n].(*types.Func); ok {
-						uses[fn.Origin()] = append(uses[fn.Origin()], use{n.Pos(), caller, called[n]})
-					}
-				}
-			}
-		}
-	}
-
-	return uses
 }

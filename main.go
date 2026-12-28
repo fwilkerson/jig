@@ -139,7 +139,8 @@
 //
 // jig once takes a range of commits, and lists the functions that the range adds or changes. The Go files in the
 // checkout must be as the range ends. With one commit, it compares that with the files in the checkout. It also takes
-// the directory of a package, and lists all of its functions with one caller. A comma may follow either.
+// the directory of a package, and lists all of its functions with one caller. It ignores a comma after either, so that
+// you can copy them out of a sentence.
 //
 // Calls in tests do not count. The list leaves out a function that only moved, one that the code also uses without a
 // call, such as a callback, and those in generated files. The code must compile.
@@ -219,6 +220,7 @@ func main() {
 	case "strings":
 		err = listMessages()
 	case "once":
+		// /legible passes on the first word that it was given, and kiln puts a comma and a sentence after the range.
 		err = listCalledOnce(strings.TrimSuffix(flags.Arg(0), ","))
 	case "hook":
 		err = setup.Hook(os.Stdout)
