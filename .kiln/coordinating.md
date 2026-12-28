@@ -37,19 +37,16 @@ public, so nothing private goes in.
 
 ## Open, in this order
 
-1. **The gate is over its limit in some runs**, for which `bugs/ending-a-release-waits-for-its-build.md` has the cause.
-   Once that is fixed, measure again. On 28 December, the median was 3.5 seconds after a change, and 2.9 before
-   `jig release` came.
-2. **kiln's next release is the first where jig puts files on GitHub.** kiln's coordinator looks at how they turn out.
-3. **Watch whether `/legible` gets picky.** The developer has seen that in reviews at a high effort. Each job's report
+1. **kiln's next release is the first where jig puts files on GitHub.** kiln's coordinator looks at how they turn out.
+2. **Watch whether `/legible` gets picky.** The developer has seen that in reviews at a high effort. Each job's report
    lists the finds, and those that the session left. If many are left, work on what its text says of code that is fine,
    and not on the effort.
-4. If its names come out too long, or it raises the name of a test, try "two to four words" in its text, with more for
+3. If its names come out too long, or it raises the name of a test, try "two to four words" in its text, with more for
    tests. The developer calls that a decent start.
-5. No monitor looks for new versions of the GitHub Actions in `ci.yml`, which are pinned. The developer said that
+4. No monitor looks for new versions of the GitHub Actions in `ci.yml`, which are pinned. The developer said that
    `deps-go` may have to grow to that.
-6. The developer has a private project in mind that gets jig next. Ask them when.
-7. A project may want a fix of its own in jig's commit hook. Build that once a second one does.
+5. The developer has a private project in mind that gets jig next. Ask them when.
+6. A project may want a fix of its own in jig's commit hook. Build that once a second one does.
 
 `.kiln/verdicts.md` and `.kiln/verdicts-2.md` hold the developer's judgments on functions, from which `/legible` came.
 They are not committed, and are the developer's to keep or delete.
