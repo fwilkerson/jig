@@ -19,8 +19,9 @@ delete one that the code now holds or that no longer matters. This is no log, an
   batch of functions takes them long, so ask for no more of those. (2026-12-28)
 - **Think about how long each gate takes, and keep a limit on it.** It decides how fast agents get through their work. A
   busy machine makes the time swing, so go by several runs. The board shows them. (2026-12-28)
-- **Agents and kiln run our programs far more often than the developer, so print for them**: no colour, and nothing
-  that the reader does not need. Small savings of time and tokens add up. (2026-12-28)
+- **A program tells who reads it, and prints for them.** Agents run ours most often, and get brief output without
+  colour, since small savings of time and tokens add up. The developer, at their own terminal, gets colour and a
+  friendly layout. (2026-12-28)
 - **They read code in GoLand**, and look at git and databases there too, for as long as their subscription runs.
   (2026-12-28)
 - **Challenge them, and expect the same.** Much of this is subjective, and they do not mind a debate. (2026-12-27)
