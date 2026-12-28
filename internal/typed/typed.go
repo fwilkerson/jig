@@ -26,12 +26,6 @@ type Package struct {
 	Files []*ast.File
 }
 
-type listedPackage struct {
-	ImportPath, Dir, Export string
-	GoFiles, CgoFiles       []string
-	DepOnly                 bool
-}
-
 // Object returns what the name e stands for, such as the function Println for fmt.Println. It returns nil if e is no
 // name.
 func (p Package) Object(e ast.Expr) types.Object {
@@ -95,6 +89,12 @@ func Load(root string, patterns ...string) ([]Package, error) {
 	}
 
 	return pkgs, nil
+}
+
+type listedPackage struct {
+	ImportPath, Dir, Export string
+	GoFiles, CgoFiles       []string
+	DepOnly                 bool
 }
 
 func typeCheck(fset *token.FileSet, imp types.Importer, p listedPackage) (Package, error) {

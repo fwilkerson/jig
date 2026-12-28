@@ -10,26 +10,6 @@ import (
 	"strings"
 )
 
-// takeUnstaged returns the files that have changes which are not staged. The setup step in jig's lefthook.yml lists
-// them for each commit, and takeUnstaged deletes that list, so that no later commit goes by it. Without the list, Hook
-// could move such a change, so that is an error.
-func (p project) takeUnstaged() ([]string, error) {
-	dir, err := p.output("git", "rev-parse", "--git-dir")
-	if err != nil {
-		return nil, err
-	}
-
-	list := p.path(filepath.Join(strings.TrimSpace(dir), "jig-unstaged"))
-
-	names, err := os.ReadFile(list)
-	if err != nil {
-		return nil, fmt.Errorf("the setup step of %s has not run. Commit with git, which runs it through lefthook: %w",
-			lefthookConfig, err)
-	}
-
-	return split(string(names)), os.Remove(list)
-}
-
 // Hook fixes the staged files, adds the fixes to the commit, and stops the commit at what no tool can fix. git runs it
 // through lefthook before each commit.
 //
@@ -120,6 +100,26 @@ func Hook(out io.Writer) error {
 	}
 
 	return nil
+}
+
+// takeUnstaged returns the files that have changes which are not staged. The setup step in jig's lefthook.yml lists
+// them for each commit, and takeUnstaged deletes that list, so that no later commit goes by it. Without the list, Hook
+// could move such a change, so that is an error.
+func (p project) takeUnstaged() ([]string, error) {
+	dir, err := p.output("git", "rev-parse", "--git-dir")
+	if err != nil {
+		return nil, err
+	}
+
+	list := p.path(filepath.Join(strings.TrimSpace(dir), "jig-unstaged"))
+
+	names, err := os.ReadFile(list)
+	if err != nil {
+		return nil, fmt.Errorf("the setup step of %s has not run. Commit with git, which runs it through lefthook: %w",
+			lefthookConfig, err)
+	}
+
+	return split(string(names)), os.Remove(list)
 }
 
 // split returns the file names in what git prints with -z, a NUL after each.

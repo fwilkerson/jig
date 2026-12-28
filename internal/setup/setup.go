@@ -21,6 +21,102 @@ import (
 	"strings"
 )
 
+// Init writes what jig shares to the repository that the working directory is in, and prints what it wrote and what is
+// left to do. version is the version of jig that go.mod should require. If it is empty, go.mod keeps the one it has, or
+// gets the one that go get picks.
+func Init(version string, out io.Writer) error {
+	p, err := open(out)
+	if err != nil {
+		return err
+	}
+
+	top, err := p.output("git", "rev-parse", "--show-cdup")
+	if err != nil {
+		return fmt.Errorf("%w\njig commits to git. Run git init first", err)
+	}
+
+	if strings.TrimSpace(top) != "" {
+		return fmt.Errorf("%s holds the go.mod, but it is not the root of its git repository. "+
+			"jig sets up only a repository whose root is a Go module", p.root)
+	}
+
+	if _, err := exec.LookPath("mise"); err != nil {
+		return errNoMise
+	}
+
+	generated := []string{"go.mod", "go.sum", ".config/mise/mise.lock", "mise.lock", vendored}
+
+	before := p.read(generated)
+	if err := p.requireJig(version); err != nil {
+		return err
+	}
+
+	wrote, err := p.writeConfig()
+	if err != nil {
+		return err
+	}
+
+	wroteGoLand, golandTodo := p.setUpGoLand()
+	wrote = append(wrote, wroteGoLand...)
+
+	if err := p.lockTools(); err != nil {
+		return err
+	}
+
+	after := p.read(generated)
+	for _, name := range generated {
+		if before[name] != after[name] {
+			wrote = append(wrote, name)
+		}
+	}
+
+	slices.Sort(wrote)
+
+	for _, name := range wrote {
+		p.printf("wrote %s\n", name)
+	}
+
+	installed, left, err := p.installHook()
+	if err != nil {
+		return err
+	}
+
+	if installed {
+		p.printf("installed the git hook, which fixes and checks the files of each commit in this clone\n")
+	}
+
+	if !installed && len(wrote) == 0 {
+		p.printf("Nothing to write: this repository has what this version of jig shares.\n")
+	}
+
+	check, tasks, err := p.taskTodo()
+	if err != nil {
+		return err
+	}
+
+	versions, err := p.versionTodo()
+	if err != nil {
+		return err
+	}
+
+	if config := p.find(rumdlNames); !p.mentions(config, rumdlConfig) {
+		left = append(left, fmt.Sprintf("jig checks Markdown by its own rules alone, and not by %s. To have both, put "+
+			"this in .rumdl.toml, above what you keep of yours: extends = %q", config, rumdlConfig))
+	}
+
+	if left = slices.Concat(left, tasks, versions, golandTodo); len(left) > 0 {
+		p.printf("\nLeft for you to do:\n")
+	}
+
+	for _, l := range left {
+		p.printf("- %s\n", l)
+	}
+
+	p.printf("\nNext, run: %s\n", check)
+
+	return nil
+}
+
 const (
 	jigModule = "github.com/fwilkerson/jig"
 
@@ -433,102 +529,6 @@ func (p project) writeConfig() ([]string, error) {
 	}
 
 	return stale, nil
-}
-
-// Init writes what jig shares to the repository that the working directory is in, and prints what it wrote and what is
-// left to do. version is the version of jig that go.mod should require. If it is empty, go.mod keeps the one it has, or
-// gets the one that go get picks.
-func Init(version string, out io.Writer) error {
-	p, err := open(out)
-	if err != nil {
-		return err
-	}
-
-	top, err := p.output("git", "rev-parse", "--show-cdup")
-	if err != nil {
-		return fmt.Errorf("%w\njig commits to git. Run git init first", err)
-	}
-
-	if strings.TrimSpace(top) != "" {
-		return fmt.Errorf("%s holds the go.mod, but it is not the root of its git repository. "+
-			"jig sets up only a repository whose root is a Go module", p.root)
-	}
-
-	if _, err := exec.LookPath("mise"); err != nil {
-		return errNoMise
-	}
-
-	generated := []string{"go.mod", "go.sum", ".config/mise/mise.lock", "mise.lock", vendored}
-
-	before := p.read(generated)
-	if err := p.requireJig(version); err != nil {
-		return err
-	}
-
-	wrote, err := p.writeConfig()
-	if err != nil {
-		return err
-	}
-
-	wroteGoLand, golandTodo := p.setUpGoLand()
-	wrote = append(wrote, wroteGoLand...)
-
-	if err := p.lockTools(); err != nil {
-		return err
-	}
-
-	after := p.read(generated)
-	for _, name := range generated {
-		if before[name] != after[name] {
-			wrote = append(wrote, name)
-		}
-	}
-
-	slices.Sort(wrote)
-
-	for _, name := range wrote {
-		p.printf("wrote %s\n", name)
-	}
-
-	installed, left, err := p.installHook()
-	if err != nil {
-		return err
-	}
-
-	if installed {
-		p.printf("installed the git hook, which fixes and checks the files of each commit in this clone\n")
-	}
-
-	if !installed && len(wrote) == 0 {
-		p.printf("Nothing to write: this repository has what this version of jig shares.\n")
-	}
-
-	check, tasks, err := p.taskTodo()
-	if err != nil {
-		return err
-	}
-
-	versions, err := p.versionTodo()
-	if err != nil {
-		return err
-	}
-
-	if config := p.find(rumdlNames); !p.mentions(config, rumdlConfig) {
-		left = append(left, fmt.Sprintf("jig checks Markdown by its own rules alone, and not by %s. To have both, put "+
-			"this in .rumdl.toml, above what you keep of yours: extends = %q", config, rumdlConfig))
-	}
-
-	if left = slices.Concat(left, tasks, versions, golandTodo); len(left) > 0 {
-		p.printf("\nLeft for you to do:\n")
-	}
-
-	for _, l := range left {
-		p.printf("- %s\n", l)
-	}
-
-	p.printf("\nNext, run: %s\n", check)
-
-	return nil
 }
 
 // open finds the project of the working directory.

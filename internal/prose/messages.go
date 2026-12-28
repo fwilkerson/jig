@@ -23,9 +23,6 @@ import (
 //	log.Printf("cache miss: %s", key) //jig:internal
 const Internal = "//jig:internal"
 
-// verb matches a verb of package fmt, such as %d, %-8s, %[1]q or %%.
-var verb = regexp.MustCompile(`%[-+# 0]*(\[\d+\])?(\d+|\*)?(\.(\d+|\*)?)?(\[\d+\])?[a-zA-Z%]`)
-
 // Message is a message in the code, such as "no order %d" in fmt.Errorf("no order %d", id). Where the message is
 // a constant of the same package, Path and Line say where the constant is declared.
 type Message struct {
@@ -35,6 +32,75 @@ type Message struct {
 	Format  bool   // true if Text is a format, where %d stands for any text
 	Capture string // the path of a capture that shows the message, as Path is written, or empty if none does
 }
+
+// Messages returns each message in the code of a module by file and line, with a capture that shows it. root is the
+// module's directory, and its code must compile. The doc of the command jig says what counts as a message.
+//
+// The string may pass through functions and fields of the module first. So "no order %d" is a message here:
+//
+//	func fail(format string, args ...any) error { return fmt.Errorf("shop: "+format, args...) }
+//
+//	return fail("no order %d", id)
+//
+// A capture shows a message if one of its states has the message's text, with anything in place of a verb such as %d.
+// Line breaks and other white space may differ.
+//
+// Messages reads no test file. It also leaves out the messages in generated files, and those marked with [Internal].
+func Messages(root string) ([]Message, error) {
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+
+	loaded, err := typed.Load(root, "./...")
+	if err != nil {
+		return nil, err
+	}
+
+	pkgs := make([]typedPackage, len(loaded))
+	for i, p := range loaded {
+		pkgs[i] = typedPackage{p}
+	}
+
+	states, err := capturedStates(root)
+	if err != nil {
+		return nil, err
+	}
+
+	fromRoot := func(path string) string {
+		if rel, err := filepath.Rel(root, path); err == nil {
+			path = rel
+		}
+
+		return filepath.ToSlash(path)
+	}
+
+	shown := findShownVars(pkgs)
+
+	var all []Message
+
+	for _, p := range pkgs {
+		for _, msg := range p.messages(shown) {
+			msg.Path = fromRoot(msg.Path)
+			for _, s := range states {
+				if msg.shownIn(s.text) {
+					msg.Capture = fromRoot(s.path)
+
+					break
+				}
+			}
+
+			all = append(all, msg)
+		}
+	}
+
+	slices.SortFunc(all, func(a, b Message) int { return cmp.Or(strings.Compare(a.Path, b.Path), a.Line-b.Line) })
+
+	return all, nil
+}
+
+// verb matches a verb of package fmt, such as %d, %-8s, %[1]q or %%.
+var verb = regexp.MustCompile(`%[-+# 0]*(\[\d+\])?(\d+|\*)?(\.(\d+|\*)?)?(\[\d+\])?[a-zA-Z%]`)
 
 // capturedState is what one call of package capture saved, on one line.
 type capturedState struct{ path, text string }
@@ -287,72 +353,6 @@ func (p typedPackage) shownExprs(root ast.Node, shown shownVars) []shownExpr {
 	}
 
 	return exprs
-}
-
-// Messages returns each message in the code of a module by file and line, with a capture that shows it. root is the
-// module's directory, and its code must compile. The doc of the command jig says what counts as a message.
-//
-// The string may pass through functions and fields of the module first. So "no order %d" is a message here:
-//
-//	func fail(format string, args ...any) error { return fmt.Errorf("shop: "+format, args...) }
-//
-//	return fail("no order %d", id)
-//
-// A capture shows a message if one of its states has the message's text, with anything in place of a verb such as %d.
-// Line breaks and other white space may differ.
-//
-// Messages reads no test file. It also leaves out the messages in generated files, and those marked with [Internal].
-func Messages(root string) ([]Message, error) {
-	root, err := filepath.Abs(root)
-	if err != nil {
-		return nil, err
-	}
-
-	loaded, err := typed.Load(root, "./...")
-	if err != nil {
-		return nil, err
-	}
-
-	pkgs := make([]typedPackage, len(loaded))
-	for i, p := range loaded {
-		pkgs[i] = typedPackage{p}
-	}
-
-	states, err := capturedStates(root)
-	if err != nil {
-		return nil, err
-	}
-
-	fromRoot := func(path string) string {
-		if rel, err := filepath.Rel(root, path); err == nil {
-			path = rel
-		}
-
-		return filepath.ToSlash(path)
-	}
-
-	shown := findShownVars(pkgs)
-
-	var all []Message
-
-	for _, p := range pkgs {
-		for _, msg := range p.messages(shown) {
-			msg.Path = fromRoot(msg.Path)
-			for _, s := range states {
-				if msg.shownIn(s.text) {
-					msg.Capture = fromRoot(s.path)
-
-					break
-				}
-			}
-
-			all = append(all, msg)
-		}
-	}
-
-	slices.SortFunc(all, func(a, b Message) int { return cmp.Or(strings.Compare(a.Path, b.Path), a.Line-b.Line) })
-
-	return all, nil
 }
 
 func capturedStates(root string) ([]capturedState, error) {

@@ -11,21 +11,6 @@ import (
 	"github.com/fwilkerson/jig/capture"
 )
 
-const (
-	// unfixed is out of order, and has no blank line after its block.
-	unfixed = "package main\n\nfunc total(items []int) int {\n\tsum := 0\n\tfor _, i := range items {\n\t\tsum += i\n\t}\n" +
-		"\treturn sum\n}\n\nfunc Checkout() int { return total(nil) }\n"
-	fixed = "package main\n\nfunc Checkout() int { return total(nil) }\n\nfunc total(items []int) int {\n\tsum := 0\n" +
-		"\tfor _, i := range items {\n\t\tsum += i\n\t}\n\n\treturn sum\n}\n"
-)
-
-// repo is a git repository in a temporary directory, with a Go program that names this checkout as its jig.
-type repo struct {
-	*testing.T
-
-	dir string
-}
-
 // TestCommit commits through git, lefthook and golangci-lint in a repository that jig init set up.
 func TestCommit(t *testing.T) {
 	r := newRepo(t)
@@ -388,6 +373,21 @@ func TestUsage(t *testing.T) {
 	}
 
 	capture.Text(t, "a command that jig does not have", "$ go tool jig chekc\n"+out)
+}
+
+const (
+	// unfixed is out of order, and has no blank line after its block.
+	unfixed = "package main\n\nfunc total(items []int) int {\n\tsum := 0\n\tfor _, i := range items {\n\t\tsum += i\n\t}\n" +
+		"\treturn sum\n}\n\nfunc Checkout() int { return total(nil) }\n"
+	fixed = "package main\n\nfunc Checkout() int { return total(nil) }\n\nfunc total(items []int) int {\n\tsum := 0\n" +
+		"\tfor _, i := range items {\n\t\tsum += i\n\t}\n\n\treturn sum\n}\n"
+)
+
+// repo is a git repository in a temporary directory, with a Go program that names this checkout as its jig.
+type repo struct {
+	*testing.T
+
+	dir string
 }
 
 func (r repo) command(name string, args ...string) *exec.Cmd {

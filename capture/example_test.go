@@ -10,12 +10,6 @@ import (
 	"github.com/fwilkerson/jig/capture"
 )
 
-// checkout stands in for the *testing.T of a test named TestCheckout.
-type checkout struct {
-	testing.TB
-	cleanups []func()
-}
-
 func Example() {
 	t := &checkout{}
 	capture.Page(t, "an empty cart", `<!doctype html><html><head><title>Cart</title><style>h1{}</style></head>
@@ -42,6 +36,12 @@ func Example() {
 	// -- a refund of an order that does not exist --
 	// $ shop refund 42
 	// shop: no order 42
+}
+
+// checkout stands in for the *testing.T of a test named TestCheckout.
+type checkout struct {
+	testing.TB
+	cleanups []func()
 }
 
 func (c *checkout) Cleanup(f func()) { c.cleanups = append(c.cleanups, f) }

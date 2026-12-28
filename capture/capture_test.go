@@ -7,12 +7,6 @@ import (
 	"testing"
 )
 
-type fakeT struct {
-	testing.TB
-	name     string
-	cleanups []func()
-}
-
 // TestMain runs the tests in a temporary directory, which keeps the Example's capture out of the checkout.
 func TestMain(m *testing.M) {
 	root, err := os.MkdirTemp("", "capture")
@@ -122,6 +116,12 @@ func TestVisible(t *testing.T) {
 			t.Errorf("%s: visible(%q) = %q, %v; want %q", name, tc.page, got, err, tc.want)
 		}
 	}
+}
+
+type fakeT struct {
+	testing.TB
+	name     string
+	cleanups []func()
 }
 
 func (f *fakeT) Cleanup(clean func()) { f.cleanups = append(f.cleanups, clean) }

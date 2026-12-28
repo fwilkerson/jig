@@ -21,6 +21,113 @@ import (
 // ErrFound says that a check found something, which it has printed.
 var ErrFound = errors.New("found a problem")
 
+// Check runs each check on the whole project that the working directory is in, and changes nothing.
+func Check(out io.Writer) error {
+	p, err := open(out)
+	if err != nil {
+		return err
+	}
+
+	all, err := p.all()
+	if err != nil {
+		return err
+	}
+
+	stale, err := p.stale()
+	if err != nil {
+		return err
+	}
+
+	var failed []string
+
+	record := func(name string, passed bool) {
+		if !passed {
+			failed = append(failed, name)
+		}
+	}
+
+	for _, path := range stale {
+		p.printf("%s is not as this version of jig writes it. Run go tool jig init.\n", path)
+	}
+
+	record("jig init", len(stale) == 0)
+	record("go mod tidy", p.passes("go", "mod", "tidy", "-diff"))
+	record("jig sort", p.sorted(all.goFiles))
+	record("golangci-lint", p.lints(all.packages))
+	record("rumdl", p.rumdl("check", all.markdown))
+
+	tested, err := p.test(p.root, []string{"./..."}, out)
+	if err != nil {
+		return err
+	}
+
+	record("go test", tested)
+
+	if len(failed) > 0 {
+		p.printf("\njig: these found a problem: %s. Run go tool jig fix to fix what a tool can.\n",
+			strings.Join(failed, ", "))
+
+		return ErrFound
+	}
+
+	return nil
+}
+
+// Fix fixes what a tool can in the files named, or in the whole project if there are none. It does not say what is
+// left, which Check does.
+func Fix(names []string, out io.Writer) error {
+	p, err := open(out)
+	if err != nil {
+		return err
+	}
+
+	if len(names) == 0 {
+		all, err := p.all()
+		if err != nil {
+			return err
+		}
+
+		_ = p.tidy() // what fails here, Check shows
+
+		return p.fix(all)
+	}
+
+	// A link may lead to the project, and the file may be named without it.
+	root, err := filepath.EvalSymlinks(p.root)
+	if err != nil {
+		return err
+	}
+
+	var files []string
+
+	for _, name := range names {
+		full, err := filepath.Abs(name)
+		if err != nil {
+			return err
+		}
+
+		if full, err = filepath.EvalSymlinks(full); err != nil {
+			return err
+		}
+
+		rel, err := filepath.Rel(root, full)
+		if err != nil || !filepath.IsLocal(rel) {
+			return fmt.Errorf("%s is not in %s", name, p.root)
+		}
+
+		files = append(files, filepath.ToSlash(rel))
+	}
+
+	s := p.pick(files)
+	siblings := p.readSiblings(s)
+
+	if err := p.fix(s); err != nil {
+		return err
+	}
+
+	return p.write(siblings)
+}
+
 // selection is what a command works on, by paths from the project's root.
 type selection struct {
 	goFiles  []string // the files to sort
@@ -316,113 +423,6 @@ func (p project) write(content map[string]string) error {
 	}
 
 	return nil
-}
-
-// Check runs each check on the whole project that the working directory is in, and changes nothing.
-func Check(out io.Writer) error {
-	p, err := open(out)
-	if err != nil {
-		return err
-	}
-
-	all, err := p.all()
-	if err != nil {
-		return err
-	}
-
-	stale, err := p.stale()
-	if err != nil {
-		return err
-	}
-
-	var failed []string
-
-	record := func(name string, passed bool) {
-		if !passed {
-			failed = append(failed, name)
-		}
-	}
-
-	for _, path := range stale {
-		p.printf("%s is not as this version of jig writes it. Run go tool jig init.\n", path)
-	}
-
-	record("jig init", len(stale) == 0)
-	record("go mod tidy", p.passes("go", "mod", "tidy", "-diff"))
-	record("jig sort", p.sorted(all.goFiles))
-	record("golangci-lint", p.lints(all.packages))
-	record("rumdl", p.rumdl("check", all.markdown))
-
-	tested, err := p.test(p.root, []string{"./..."}, out)
-	if err != nil {
-		return err
-	}
-
-	record("go test", tested)
-
-	if len(failed) > 0 {
-		p.printf("\njig: these found a problem: %s. Run go tool jig fix to fix what a tool can.\n",
-			strings.Join(failed, ", "))
-
-		return ErrFound
-	}
-
-	return nil
-}
-
-// Fix fixes what a tool can in the files named, or in the whole project if there are none. It does not say what is
-// left, which Check does.
-func Fix(names []string, out io.Writer) error {
-	p, err := open(out)
-	if err != nil {
-		return err
-	}
-
-	if len(names) == 0 {
-		all, err := p.all()
-		if err != nil {
-			return err
-		}
-
-		_ = p.tidy() // what fails here, Check shows
-
-		return p.fix(all)
-	}
-
-	// A link may lead to the project, and the file may be named without it.
-	root, err := filepath.EvalSymlinks(p.root)
-	if err != nil {
-		return err
-	}
-
-	var files []string
-
-	for _, name := range names {
-		full, err := filepath.Abs(name)
-		if err != nil {
-			return err
-		}
-
-		if full, err = filepath.EvalSymlinks(full); err != nil {
-			return err
-		}
-
-		rel, err := filepath.Rel(root, full)
-		if err != nil || !filepath.IsLocal(rel) {
-			return fmt.Errorf("%s is not in %s", name, p.root)
-		}
-
-		files = append(files, filepath.ToSlash(rel))
-	}
-
-	s := p.pick(files)
-	siblings := p.readSiblings(s)
-
-	if err := p.fix(s); err != nil {
-		return err
-	}
-
-	return p.write(siblings)
 }
 
 // lintArgs starts a golangci-lint command. The flags hold whatever the config says, since lintsFiles reads the output.

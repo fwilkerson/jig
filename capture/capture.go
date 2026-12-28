@@ -38,14 +38,6 @@ import (
 	"github.com/fwilkerson/jig/internal/prose"
 )
 
-// dir is read at startup, since a test may change its working directory.
-var dir, _ = os.Getwd()
-
-var shown struct {
-	sync.Mutex
-	states map[testing.TB][]prose.State
-}
-
 // Page saves the text a user sees on a web page, given its HTML. That includes the title and the text in form fields,
 // but no hidden field or password. Page also saves text that CSS hides.
 func Page(t testing.TB, state, page string) {
@@ -76,6 +68,14 @@ func Text(t testing.TB, state, text string) {
 	// go-cmp swaps in non-breaking spaces at random, which would change the capture on each run.
 	text = strings.ReplaceAll(text, "\xc2\xa0", " ")
 	shown.states[t] = append(shown.states[t], prose.State{Name: state, Text: text})
+}
+
+// dir is read at startup, since a test may change its working directory.
+var dir, _ = os.Getwd()
+
+var shown struct {
+	sync.Mutex
+	states map[testing.TB][]prose.State
 }
 
 // writeCapture writes the states that t saved to its file in testdata/shown, unless t failed, and forgets them.

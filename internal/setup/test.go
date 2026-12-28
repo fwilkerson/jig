@@ -13,6 +13,27 @@ import (
 	"strings"
 )
 
+// Test runs go test with args as Check does, so that what passes here does not run again there. A path in args is from
+// the working directory. Without args, it tests each package of the module.
+func Test(args []string, out, stderr io.Writer) error {
+	p, err := open(out)
+	if err != nil {
+		return err
+	}
+
+	dir := ""
+	if len(args) == 0 {
+		dir, args = p.root, []string{"./..."}
+	}
+
+	passes, err := p.test(dir, args, stderr)
+	if err == nil && !passes {
+		return ErrFound
+	}
+
+	return err
+}
+
 // systemPath lists where a system and Homebrew keep their commands. It is the same wherever a test runs, unlike PATH.
 const systemPath = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
@@ -125,27 +146,6 @@ func (p project) testPath(path string) (string, error) {
 	})
 
 	return strings.Join(dirs, ":"), nil
-}
-
-// Test runs go test with args as Check does, so that what passes here does not run again there. A path in args is from
-// the working directory. Without args, it tests each package of the module.
-func Test(args []string, out, stderr io.Writer) error {
-	p, err := open(out)
-	if err != nil {
-		return err
-	}
-
-	dir := ""
-	if len(args) == 0 {
-		dir, args = p.root, []string{"./..."}
-	}
-
-	passes, err := p.test(dir, args, stderr)
-	if err == nil && !passes {
-		return ErrFound
-	}
-
-	return err
 }
 
 // miseData returns the directory in which mise keeps its tools.

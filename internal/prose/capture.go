@@ -15,10 +15,6 @@ import (
 	"github.com/fwilkerson/jig/internal/order"
 )
 
-const captureDir, captureExt = "testdata/shown/", ".txtar"
-
-var stateLine = regexp.MustCompile(`(?m)^-- .* --$`)
-
 // State is one thing that a test saw the program show. Name says what the user did or saw, such as "an empty cart".
 type State struct{ Name, Text string }
 
@@ -127,6 +123,10 @@ func Stale(root string) ([]string, error) {
 
 	return stale, nil
 }
+
+const captureDir, captureExt = "testdata/shown/", ".txtar"
+
+var stateLine = regexp.MustCompile(`(?m)^-- .* --$`)
 
 func declaresTest(dir, test string) (bool, error) {
 	for _, file := range order.Files(dir, "*_test.go") {

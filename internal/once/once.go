@@ -39,12 +39,6 @@ type List struct {
 	Unbuilt   []string   // files that go does not build here, as Path is written, whose functions are not in the list
 }
 
-type use struct {
-	pos    token.Pos
-	caller *types.Func
-	isCall bool
-}
-
 // Changed lists the private functions with one caller that a change adds or touches. A function that only moved is not
 // touched. revs is one of these, as git diff takes them:
 //
@@ -147,6 +141,12 @@ func Changed(revs string) (List, error) {
 // In lists the private functions with one caller in the package in dir.
 func In(dir string) (List, error) {
 	return calledOnce(slices.DeleteFunc(order.Files(dir, "*.go"), isTest), nil)
+}
+
+type use struct {
+	pos    token.Pos
+	caller *types.Func
+	isCall bool
 }
 
 // calledName returns total for total(items), cart.total(items) and total[int](items).
