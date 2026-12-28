@@ -24,6 +24,11 @@ delete one that the code now holds or that no longer matters. This is no log, an
   friendly layout. (2026-12-28)
 - **They read code in GoLand**, and look at git and databases there too, for as long as their subscription runs.
   (2026-12-28)
+- **Legibility matters more to them than what it costs**, until agents write and design so well that they need not
+  review. So `/legible` runs at the effort `xhigh`, on each job and in each project with jig. Where a trial shows that a
+  higher effort finds more or errs less, take it, and do not ask them again about the money. (2026-12-28)
+- **They feed their work through kiln and its coordinators.** What kiln asks of a job stays out of `CLAUDE.md`.
+  (2026-12-28)
 - **Challenge them, and expect the same.** Much of this is subjective, and they do not mind a debate. (2026-12-27)
 
 ## Learned by coordinators
@@ -36,18 +41,15 @@ delete one that the code now holds or that no longer matters. This is no log, an
   the developer has changes there that are not committed, do it in a clean clone whose origin is GitHub. Then tell
   kiln's coordinator. (2026-12-28)
 - Give a spec whose build tries things with paid sessions a limit in dollars. One without cost $45. (2026-12-28)
-- Before you change the text of `/legible`, try it beside the present one on tests 1 to 4 of its spec, which
-  `git show cd53ca0~1:.kiln/specs/code-smells.md` prints. One round costs about $4 for each text. (2026-12-28)
+- Before you change the text of `/legible`, try it beside the present one with the program in
+  `~/Library/Caches/jig-trial/legible`, whose `findings.md` has the last trial. Judges who do not know the versions
+  check each proposal in the code. Whole packages tell versions apart, and single commits hardly do. (2026-12-28)
 - Notes on our trials are in `~/Library/Caches/jig-trial`. (2026-12-28)
 
 ## Open
 
-- **`/legible` has shown its worth, and the developer decides where it runs next.** Ask them whether kiln should require
-  it, for which kiln's coordinator builds a list of reviews, and whether `jig init` brings it to other projects. In
-  jig's old code it found 12 things for $2.20, and in six everyday jobs 17, at $0.11 to $0.25 for a look. In kiln's 28
-  packages it found 142 for $13.60, of which 141 were right to fix. (2026-12-28)
-- Its proposals are weaker than its finds: in kiln, 3 were wrong as written. Writing a function in place also dropped an
-  effect once. A line that this must keep each effect may help. (2026-12-28)
+- `kiln coordinate` starts a coordinator that hears of its jobs by itself, and reads `.kiln/coordinating.md`. The
+  developer decides when jig's next one starts that way. This page moves there then. (2026-12-28)
 - If names still come out too long, or it raises the name of a test, try "two to four words" in its text, with more for
   tests. The developer calls that a decent start. (2026-12-28)
 - A project may want its own fix in jig's commit hook. Build that once a second one does. (2026-12-28)
