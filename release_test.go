@@ -88,6 +88,7 @@ func TestReleaseRefuses(t *testing.T) {
 	t.Parallel()
 
 	base := newShop(t)
+	base.endCI("success") // so that a release that nothing refuses goes on at once, and shows in what it did
 
 	for state, tc := range map[string]struct {
 		change  func(shop)
@@ -106,7 +107,7 @@ func TestReleaseRefuses(t *testing.T) {
 			s.git("push", "-q", "--no-verify", "origin", "v0.5.0")
 		}, "v0.5.0", "choose the next version"},
 		"a tag that is only here":   {func(s shop) { s.git("tag", "-F", "notes.md", "v0.5.0", "v0.4.0") }, "v0.5.0", "git tag -d v0.5.0"},
-		"a tag without the notes":   {func(s shop) { s.git("tag", "v0.5.0") }, "v0.5.0", "does not hold the notes"},
+		"a tag with other notes":    {func(s shop) { s.git("tag", "-m", "Cart", "v0.5.0") }, "v0.5.0", "does not hold the notes"},
 		"no notes":                  {func(s shop) { s.git("clean", "-q", "--force", "notes.md") }, "v0.5.0", "notes.md"},
 		"empty notes":               {func(s shop) { s.write("notes.md", "\n") }, "v0.5.0", "notes.md is empty"},
 		"a gh without a login":      {func(s shop) { s.setGitHub("logout", "To get started, please run: gh auth login\n") }, "v0.5.0", "gh auth login"},
@@ -164,8 +165,10 @@ func (s shop) copy(t *testing.T) shop {
 	t.Helper()
 
 	own := shop{s.repo.copy(t), t.TempDir(), t.TempDir()}
-	if err := os.CopyFS(own.remote, os.DirFS(s.remote)); err != nil {
-		t.Fatal(err)
+	for from, to := range map[string]string{s.remote: own.remote, s.github: own.github} {
+		if err := os.CopyFS(to, os.DirFS(from)); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	own.env = append(own.env, "FAKE_GITHUB="+own.github)

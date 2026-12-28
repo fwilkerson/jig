@@ -194,7 +194,7 @@ func (r *release) checkTag(ctx context.Context, refs map[string]string) error {
 
 	commit = strings.TrimSpace(commit)
 
-	// Only an annotated tag has a message.
+	// For a tag without a message, this shows the commit, whose message is not the notes either.
 	object, err := r.git(ctx, "cat-file", "-p", tag)
 	if err != nil {
 		return err
@@ -215,7 +215,7 @@ func (r *release) checkTag(ctx context.Context, refs map[string]string) error {
 	case commit != r.commit:
 		return fmt.Errorf("the tag %s is on commit %.7s, and not on %.7s, the last one of %s. %s",
 			r.version, commit, r.commit, branch, advice)
-	case tag == commit || !sameNotes(message, r.notes):
+	case !sameNotes(message, r.notes):
 		if pushed {
 			advice = fmt.Sprintf("It stays as it is, so put its notes in the file. git show %s has them", r.version)
 		}
