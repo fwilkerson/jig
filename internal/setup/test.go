@@ -162,8 +162,9 @@ func (p project) testPath(path string) (string, error) {
 	return strings.Join(dirs, ":"), nil
 }
 
-// testsAll tests each package of the module, and returns whether all pass, or else testAdvice. It prints what go test
-// does of those that fail.
+// testsAll tests each package of the module, and returns whether all pass. If not, advice says what to do about a
+// failure that comes from how jig runs tests, and is empty where the output shows no sign of one. It prints what go
+// test does of those that fail.
 func (p project) testsAll() (passes bool, advice string) {
 	mod, err := p.goMod()
 	if err != nil {
