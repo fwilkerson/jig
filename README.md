@@ -24,14 +24,10 @@ mise run check
 
 `jig init` lists each file it wrote and what is left for you to do. It changes no config of your own. Commit the files.
 
+To upgrade jig, run the same command again. It moves `go.mod` to the new version too. Where something else raised the
+version in `go.mod`, such as a bot, run `go tool jig init`. `jig check` fails until you do.
+
 Each new clone needs the git hook, so run `go tool jig init` once there. It writes nothing else.
-
-To upgrade:
-
-```sh
-go get -tool github.com/fwilkerson/jig@latest
-go tool jig init
-```
 
 jig has no release yet. Until then, a project can try a checkout of it:
 

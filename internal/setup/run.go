@@ -25,13 +25,20 @@ var ErrFound = errors.New("found a problem")
 type selection struct {
 	goFiles  []string // the files to sort
 	packages []string // the packages to lint, as go names them
-	markdown []string // files or directories
+	markdown []string
 }
 
 // all selects the whole project.
 func (p project) all() (selection, error) {
-	s := selection{packages: []string{"./..."}, markdown: []string{"."}}
-	err := order.Walk(p.root, func(path string, _ []byte) error {
+	// rumdl would find the Markdown files itself, but a list of files to exclude in the project's config takes the
+	// place of the one in jig's, and testdata would no longer be in it.
+	names, err := p.output("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	if err != nil {
+		return selection{}, err
+	}
+
+	s := selection{packages: []string{"./..."}, markdown: p.pick(split(names)).markdown}
+	err = order.Walk(p.root, func(path string, _ []byte) error {
 		rel, err := filepath.Rel(p.root, path)
 		s.goFiles = append(s.goFiles, filepath.ToSlash(rel))
 
@@ -120,7 +127,7 @@ func (p project) lintsFiles(packages, files []string) (bool, error) {
 	passes := true
 
 	for _, config := range p.lintConfigs() {
-		// golangci-lint adds to nothing if it fails early, and the report would be the one before.
+		// golangci-lint writes no report if it fails early, and this would be the one before.
 		if err := os.Truncate(report.Name(), 0); err != nil {
 			return false, err
 		}
@@ -189,8 +196,12 @@ func (p project) pick(files []string) selection {
 		}
 
 		switch path.Ext(name) {
-		case ".md":
-			s.markdown = append(s.markdown, name)
+		case ".md", ".markdown":
+			if !slices.ContainsFunc(strings.Split(name, "/"), func(dir string) bool {
+				return dir == "testdata" || dir == "vendor"
+			}) {
+				s.markdown = append(s.markdown, name)
+			}
 		case ".go":
 			if slices.ContainsFunc(strings.Split(name, "/"), order.Skips) ||
 				order.Generated([]byte(p.read([]string{name})[name])) {
@@ -358,27 +369,32 @@ func Fix(names []string, out io.Writer) error {
 			return err
 		}
 
-		_ = p.command("go", "mod", "tidy").Run() // what fails here, Check shows
+		_ = p.tidy() // what fails here, Check shows
 
 		return p.fix(all)
+	}
+
+	// A link may lead to the project, and the file may be named without it.
+	root, err := filepath.EvalSymlinks(p.root)
+	if err != nil {
+		return err
 	}
 
 	var files []string
 
 	for _, name := range names {
-		// go env GOMOD, which the root comes from, names no symbolic link.
-		full, err := filepath.EvalSymlinks(name)
+		full, err := filepath.Abs(name)
 		if err != nil {
 			return err
 		}
 
-		if full, err = filepath.Abs(full); err != nil {
+		if full, err = filepath.EvalSymlinks(full); err != nil {
 			return err
 		}
 
-		rel, err := filepath.Rel(p.root, full)
-		if err != nil {
-			return err
+		rel, err := filepath.Rel(root, full)
+		if err != nil || !filepath.IsLocal(rel) {
+			return fmt.Errorf("%s is not in %s", name, p.root)
 		}
 
 		files = append(files, filepath.ToSlash(rel))
@@ -394,6 +410,11 @@ func Fix(names []string, out io.Writer) error {
 	return p.write(siblings)
 }
 
+// lintArgs starts a golangci-lint command. The flags hold whatever the config says, since lintsFiles reads the output.
 func lintArgs(config string) []string {
-	return []string{"exec", "--", "golangci-lint", "run", "--config", config}
+	return []string{
+		"exec", "--", "golangci-lint", "run", "--config", config,
+		"--issues-exit-code=1", "--path-mode=", "--path-prefix=",
+		"--allow-serial-runners", // or it fails while another project runs it
+	}
 }

@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -26,6 +27,9 @@ const (
 	lefthookConfig = ".config/jig/lefthook.yml"
 	miseConfig     = ".config/mise/conf.d/jig.toml"
 	rumdlConfig    = ".config/jig/rumdl.toml"
+
+	// vendored lists the modules in a vendor directory, which go refuses if go.mod says otherwise.
+	vendored = "vendor/modules.txt"
 
 	// owned is in the first line of each file that jig owns.
 	owned = "jig init writes this file"
@@ -49,6 +53,9 @@ var (
 	}
 )
 
+// toolPin matches a tool in jig's config of mise that runs by that config, which go does not.
+var toolPin = regexp.MustCompile(`(?m)^(golangci-lint|lefthook|rumdl) = "(.*)"`)
+
 type goMod struct {
 	Module struct{ Path string }
 	Go     string
@@ -63,7 +70,7 @@ type project struct {
 
 // clashes returns the command that runs jig's check, and what to do about each task that hides one of jig's.
 func (p project) clashes() (check string, todo []string, err error) {
-	out, err := p.output("mise", "tasks", "ls", "--json")
+	out, err := p.output("mise", "tasks", "ls", "--hidden", "--json")
 	if err != nil {
 		return "", nil, err
 	}
@@ -80,13 +87,8 @@ func (p project) clashes() (check string, todo []string, err error) {
 			continue
 		}
 
-		source := t.Source
-		if rel, err := filepath.Rel(p.root, source); err == nil && filepath.IsLocal(rel) {
-			source = rel
-		}
-
 		todo = append(todo, fmt.Sprintf("%s has a task named %s, which hides jig's. Rename it, or go on running jig's "+
-			"with go tool jig %s.", source, t.Name, t.Name))
+			"with go tool jig %s.", p.name(t.Source), t.Name, t.Name))
 
 		if t.Name == "check" {
 			check = "go tool jig check"
@@ -175,8 +177,18 @@ func (p project) installHook() (installed bool, todo []string, err error) {
 	}
 
 	dir = strings.TrimSpace(dir)
-	lefthook := p.read([]string{config, lefthookConfig})
 	isInstalled := false
+
+	dump, err := p.output("mise", "exec", "--", "lefthook", "dump", "--format", "json")
+	if err != nil {
+		return false, nil, err
+	}
+
+	// Its keys are the hooks, and a few settings.
+	merged := map[string]any{"pre-commit": nil}
+	if err := json.Unmarshal([]byte(dump), &merged); err != nil {
+		return false, nil, fmt.Errorf("lefthook dump: %w", err)
+	}
 
 	hooks, _ := os.ReadDir(p.path(dir)) // git needs no such directory
 	for _, h := range hooks {
@@ -187,8 +199,9 @@ func (p project) installHook() (installed bool, todo []string, err error) {
 		}
 
 		// lefthook would rename a hook of the project's own that its config names too, and git would run it no more.
-		if strings.Contains("\n"+lefthook[config]+"\n"+lefthook[lefthookConfig], "\n"+h.Name()+":") {
-			todo = append(todo, fmt.Sprintf("git runs your own hook %s, and so not jig's. Add what it does to %s as a "+
+		if _, takes := merged[h.Name()]; takes {
+			todo = append(todo, fmt.Sprintf("git runs your own hook %s, and lefthook would take its place. So jig's "+
+				"does not run on a commit yet. Add what yours does to %s as a "+
 				"job, delete it, %s.", path, config, again))
 		}
 	}
@@ -221,6 +234,15 @@ func (p project) mentions(path, text string) bool {
 	return path != "" && strings.Contains(p.read([]string{path})[path], text)
 }
 
+// name returns a full path as it is from the root, or as it is for a file elsewhere.
+func (p project) name(path string) string {
+	if rel, err := filepath.Rel(p.root, path); err == nil && filepath.IsLocal(rel) {
+		return rel
+	}
+
+	return path
+}
+
 // output runs a command and returns what it prints to stdout. The error holds what the command prints to stderr.
 func (p project) output(name string, args ...string) (string, error) {
 	cmd := p.command(name, args...)
@@ -245,6 +267,36 @@ func (p project) path(name string) string {
 	}
 
 	return filepath.Join(p.root, name)
+}
+
+// pins says what to do about each tool that the project's own config takes at another version than jig's.
+func (p project) pins() ([]string, error) {
+	out, err := p.output("mise", "ls", "--current", "--json")
+	if err != nil {
+		return nil, err
+	}
+
+	var tools map[string][]struct {
+		Version string
+		Source  struct{ Path string }
+	}
+	if err := json.Unmarshal([]byte(out), &tools); err != nil {
+		return nil, fmt.Errorf("mise ls --current --json: %w", err)
+	}
+
+	var todo []string
+
+	for _, pin := range toolPin.FindAllStringSubmatch(p.read([]string{miseConfig})[miseConfig], -1) {
+		name, version := pin[1], pin[2]
+		for _, t := range tools[name] {
+			if t.Version != version {
+				todo = append(todo, fmt.Sprintf("%s has %s %s, and jig's config is for %s. Take it out there, or some "+
+					"checks may fail.", p.name(t.Source.Path), name, t.Version, version))
+			}
+		}
+	}
+
+	return todo, nil
 }
 
 func (p project) printf(format string, args ...any) { _, _ = fmt.Fprintf(p.out, format, args...) }
@@ -274,8 +326,11 @@ func (p project) requireJig(version string) error {
 		query += "@" + version
 	}
 
+	isTool := slices.ContainsFunc(mod.Tool, func(t struct{ Path string }) bool { return t.Path == jigModule })
+
+	// A version comes from go run with that version. The project has to run what writes its config, so go.mod takes it.
 	switch {
-	case slices.ContainsFunc(mod.Tool, func(t struct{ Path string }) bool { return t.Path == jigModule }):
+	case isTool && version == "":
 	case mod.Module.Path == jigModule:
 		_, err = p.output("go", "mod", "edit", "-tool="+jigModule)
 	default:
@@ -286,11 +341,7 @@ func (p project) requireJig(version string) error {
 		return err
 	}
 
-	// go get leaves go.sum without what the tests of jig need, and an upgrade leaves the sums of the old jig in it.
-	// With -e, code that does not build stops nothing here.
-	_, err = p.output("go", "mod", "tidy", "-e")
-
-	return err
+	return p.tidy()
 }
 
 // stale returns each file of jig's that is not as this version of jig writes it.
@@ -311,6 +362,23 @@ func (p project) stale() ([]string, error) {
 	slices.Sort(stale)
 
 	return stale, nil
+}
+
+// tidy does what go mod tidy -diff in Check asks for. go get leaves go.sum without what the tests of jig need, and with
+// the sums of an older jig.
+func (p project) tidy() error {
+	// With -e, code that does not build stops nothing here.
+	if _, err := p.output("go", "mod", "tidy", "-e"); err != nil {
+		return err
+	}
+
+	if p.find([]string{vendored}) == "" {
+		return nil
+	}
+
+	_, err := p.output("go", "mod", "vendor", "-e")
+
+	return err
 }
 
 // unextended says what to do about a config of the project's own that does without jig's.
@@ -397,7 +465,7 @@ func Init(version string, out io.Writer) error {
 			"Install it from https://mise.jdx.dev, then run this again")
 	}
 
-	generated := []string{"go.mod", "go.sum", ".config/mise/mise.lock", "mise.lock"}
+	generated := []string{"go.mod", "go.sum", ".config/mise/mise.lock", "mise.lock", vendored}
 
 	before := p.read(generated)
 	if err := p.requireJig(version); err != nil {
@@ -444,7 +512,12 @@ func Init(version string, out io.Writer) error {
 		return err
 	}
 
-	if left = slices.Concat(left, p.unextended(), clashes); len(left) > 0 {
+	pins, err := p.pins()
+	if err != nil {
+		return err
+	}
+
+	if left = slices.Concat(left, p.unextended(), clashes, pins); len(left) > 0 {
 		p.printf("\nLeft for you to do:\n")
 	}
 

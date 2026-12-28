@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -55,7 +56,8 @@ func Hook(out io.Writer) error {
 
 	before := p.read(files)
 	if err := p.fix(s); err != nil {
-		return err
+		// A fixer may have changed a partly staged file before another one failed.
+		return errors.Join(err, p.write(before), p.write(siblings))
 	}
 
 	if err := p.write(siblings); err != nil {

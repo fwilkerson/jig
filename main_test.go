@@ -99,6 +99,25 @@ func TestCommit(t *testing.T) {
 		})
 	}
 
+	t.Run("leaves each file as it was after a fixer fails", func(t *testing.T) {
+		r := repo{t, r.dir}
+		wide := "# Shop\n\n" + strings.Repeat("wide ", 30) + "\n"
+		r.write("README.md", wide)
+		r.write("broken.go", "package main\n\nfunc {\n")
+		r.git("add", "README.md", "broken.go")
+		r.write("README.md", wide+"\nMore.\n")
+
+		if out, err := r.command("git", "commit", "-m", "broken").CombinedOutput(); err == nil {
+			t.Errorf("git commit made a commit, want none:\n%s", out)
+		}
+
+		if got := r.read("README.md"); got != wide+"\nMore.\n" {
+			t.Errorf("README.md holds\n%s\nwant it as it was", got)
+		}
+
+		r.git("reset", "--hard")
+	})
+
 	t.Run("keeps the index right for a commit of named files", func(t *testing.T) {
 		r := repo{t, r.dir}
 		r.write("cart.go", unfixed+"\nfunc Most() int { return 9 }\n")
@@ -136,7 +155,7 @@ func TestInit(t *testing.T) {
 		".git/hooks/pre-commit": "#!/bin/sh\necho my own hook\n",
 		".rumdl.toml":           "[global]\nline-length = 80\n",
 		"lefthook.yml":          "pre-commit:\n  jobs:\n    - run: echo my own job\n",
-		"mise.toml":             "[tasks.check]\nrun = \"echo my own check\"\n",
+		"mise.toml":             "[tasks.check]\nhide = true\nrun = \"echo my own check\"\n",
 	}
 
 	r.write("main.go", "package main\n\nfunc main() {}\n")
