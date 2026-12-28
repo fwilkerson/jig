@@ -35,7 +35,8 @@ delete one that the code now holds or that no longer matters. This is no log, an
 
 - **`/legible` is on trial in jig's next jobs.** Collect what it raised, what the sessions refused, and what it cost
   with the fixes. Then ask the developer whether kiln should require it, for which kiln's coordinator builds a list of
-  reviews, and whether `jig init` brings it to other projects. (2026-12-28)
+  reviews, and whether `jig init` brings it to other projects. So far, one job took it over all of jig's old code: 12
+  finds, none refused, and about $2.20 in all. No job of everyday work has shown it yet. (2026-12-28)
 - If names still come out too long, or it raises the name of a test, try "two to four words" in its text, with more for
   tests. The developer calls that a decent start. (2026-12-28)
 - A project may want its own fix in jig's commit hook. Build that once a second one does. (2026-12-28)
