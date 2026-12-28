@@ -283,15 +283,17 @@ func (r *release) checkVersion(refs map[string]string) error {
 // checkoutDir returns the folder of the clean checkout in which the build runs.
 func (r *release) checkoutDir() string { return filepath.Join(r.buildDir, "checkout") }
 
-// command returns a command that ends with all that it started, such as a hook of git, when ctx does.
+// command returns a command that ends when ctx does, with all that it started. Of git and gh at a terminal, only the
+// process itself ends, so a hook may go on.
 func (r *release) command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = r.root
 	cmd.WaitDelay = grace
 
 	if name != "mise" && hasTerminal() {
-		// git and gh may ask for a passphrase there, so they stay in its session. A Ctrl-C reaches what they started
-		// without jig. What ignores that can hold their output open for as long as grace.
+		// git and gh may ask for a passphrase there, so they stay in its session. The terminal sends a Ctrl-C to what
+		// they started too, but a SIGTERM to jig ends only git or gh. What goes on can hold their output open for as
+		// long as grace.
 		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	} else {
 		// As the leader of a session, mise puts no task in a group of its own, so one signal reaches all processes.
