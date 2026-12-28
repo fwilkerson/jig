@@ -17,7 +17,7 @@ import (
 // what it cannot wrap without a change to what the comment says:
 //
 //   - a comment behind code, one between /* and */, and the C code above import "C"
-//   - a directive, an example of code, a heading, a table and a link's URL
+//   - a directive, a marker such as +optional or @Param, code, a heading, a table and a link's URL
 //   - a paragraph with a word that is itself too long
 //   - a paragraph right above a line that is indented by spaces, since that may continue it or be code
 //
@@ -75,9 +75,10 @@ var (
 	textLine = regexp.MustCompile(`^\s*// ( *)((?:[-*+•]|\d+[.)]) +)?(\S.*)$`)
 	marker   = regexp.MustCompile(`^([-*+•#]|\d+[.)])$`)
 
-	// fixedText matches a line that is a heading, a link's URL, a row of a table, the rule below one, or code that is
-	// not indented. Two spaces that do not end a sentence are taken for the gap between two columns.
-	fixedText = regexp.MustCompile(`^#+ |^\[[^\]]+\]: |^\||\|$|^[-=+:| ]+$|[^.?!:)]  |\t|[{}\\]$|:=`)
+	// fixedText matches a line that is a heading, a link's URL, a marker for a tool such as +optional or @Param, a row
+	// of a table, the rule below one, or a part of code that is not indented. Two spaces that do not end a sentence are
+	// taken for the gap between two columns.
+	fixedText = regexp.MustCompile(`^[+@]\w|^SPDX-|^#+ |^\[[^\]]+\]: |^\||\|$|^[-=+:| ]+$|[^.?!:)]  |\t|[({}\\]$|:=`)
 )
 
 // A paragraph is a run of lines in a comment that can be wrapped as one.
@@ -169,7 +170,8 @@ func paragraphs(lines []string, indent string) []paragraph {
 	var found []paragraph
 
 	open := false // whether the next line can continue the last paragraph
-	hang := 0     // how far the text of the current list item is indented, or 0 outside of a list
+	bullet := 0   // how far the marker of the current list item is indented
+	hang := 0     // how far its text is indented, or 0 outside of a list
 	inCode := false
 
 	for i, line := range lines {
@@ -183,7 +185,9 @@ func paragraphs(lines []string, indent string) []paragraph {
 
 		spaces, item, text := len(m[1]), m[2], m[3]
 		if spaces == 0 {
-			hang, inCode = 0, false
+			// Below a list that is indented, such a line starts a paragraph. Below "- a", it goes on with the item.
+			open = open && bullet == 0
+			bullet, hang, inCode = 0, 0, false
 		}
 
 		if inCode {
@@ -194,7 +198,7 @@ func paragraphs(lines []string, indent string) []paragraph {
 
 		switch {
 		case item != "":
-			hang = spaces + utf8.RuneCountInString(item)
+			bullet, hang = spaces, spaces+utf8.RuneCountInString(item)
 			rest := indent + "// " + strings.Repeat(" ", hang)
 			found = append(found, paragraph{first: start + item, rest: rest})
 		case spaces != hang:
@@ -231,6 +235,11 @@ func wrapLong(lines []string, indent string) []string {
 		start := p.end - len(p.text)
 		if !slices.ContainsFunc(lines[start:p.end], tooLong) || slices.ContainsFunc(p.text, fixedText.MatchString) {
 			continue
+		}
+
+		statements := "package p\nfunc _() {\n" + strings.Join(p.text, "\n") + "\n}"
+		if _, err := parser.ParseFile(token.NewFileSet(), "", statements, 0); err == nil {
+			continue // code that someone commented out
 		}
 
 		if text := p.wrap(); text != nil {

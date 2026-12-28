@@ -181,8 +181,12 @@ func TestCommit(t *testing.T) {
 			t.Errorf("a commit that failed after the fix left %q staged, want README.md alone", staged)
 		}
 
+		// As a pattern, this name matches README.md.
+		r.write("[R]EADME.md", "# Wide\n\n"+strings.Repeat("wide ", 30)+"\n")
+		r.git("add", ":(literal)[R]EADME.md")
+
 		r.write("cart.go", unfixed+"\nfunc Most() int { return 9 }\n")
-		r.git("commit", "-m", "most", "cart.go")
+		r.git("commit", "-m", "most", "cart.go", ":(literal)[R]EADME.md")
 
 		if got, want := r.git("show", "HEAD:cart.go"), r.read("cart.go"); got != want || !strings.HasPrefix(got, fixed[:40]) {
 			t.Errorf("the commit holds\n%s\nwant the fixed file\n%s", got, want)
@@ -196,8 +200,8 @@ func TestCommit(t *testing.T) {
 			t.Errorf("the index holds %q for README.md, want what was staged", got)
 		}
 
-		if names := r.git("show", "--format=", "--name-only", "HEAD"); names != "cart.go\n" {
-			t.Errorf("the commit holds %q, want cart.go alone", names)
+		if names := r.git("show", "--format=", "--name-only", "HEAD"); names != "[R]EADME.md\ncart.go\n" {
+			t.Errorf("the commit holds %q, want the two files that it names", names)
 		}
 	})
 

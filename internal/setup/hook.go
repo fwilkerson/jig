@@ -97,7 +97,7 @@ func Hook(out io.Writer) error {
 
 // stage adds files to the commit that git is making, and to the index that git keeps after it.
 func (p project) stage(files []string) error {
-	add := append([]string{"add", "--"}, files...)
+	add := append([]string{"--literal-pathspecs", "add", "--"}, files...) // a name such as [id].md is no pattern
 	if _, err := p.output("git", add...); err != nil {
 		return err
 	}

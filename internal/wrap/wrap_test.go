@@ -52,6 +52,17 @@ func TestComments(t *testing.T) {
 		"code that is not indented": {
 			src: "// if " + words(30) + " {\n// a()\n// }\nvar a int\n",
 		},
+		"statements that are not indented": {
+			src: "// foo(\"" + words(30) + "\")\n// return x\nvar a int\n",
+		},
+		"markers for tools": {
+			src: "// +kubebuilder:object:root=true\n// +kubebuilder:printcolumn:description=\"" + words(30) + "\"\n//\n// @Summary a\n// @Param " +
+				words(30) + "\n//\n// Copyright " + words(30) + "\n// SPDX-License-Identifier: MIT\nvar a int\n",
+		},
+		"text right below a list": {
+			src:  "//   - " + words(24) + "\n// After the list.\nvar a int\n",
+			want: "//   - " + words(22) + "\n//     word word\n// After the list.\nvar a int\n",
+		},
 		"code in a list item": {
 			src:  "// - Run:\n//\n//\ta\n//\n//   - b " + words(23) + "\nvar a int\n",
 			want: "// - Run:\n//\n//\ta\n//\n//   - b " + words(21) + "\n//   word word\nvar a int\n",

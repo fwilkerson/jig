@@ -118,7 +118,7 @@
 // These stay as they are, and golangci-lint then finds the long line:
 //
 //   - a comment behind code, and one between /* and */
-//   - an example of code, a directive, a heading, a table, and C code for cgo
+//   - code, a directive, a marker such as +optional or @Param, a heading, a table, and C code for cgo
 //   - a paragraph with a word that is too long for a line, such as a URL
 //   - a paragraph right above a line that spaces indent, unless both belong to one list
 //
