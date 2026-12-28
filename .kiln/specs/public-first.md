@@ -29,6 +29,9 @@ private
   functions                   with init, outside of a main package
 ```
 
+An enum is public if its type is, or any of its constants, since other packages can use those. The methods of a private
+type stay in the private half even then. A type with a single constant is an enum too.
+
 ## Acceptance tests
 
 ### 1. The file that the developer tried
