@@ -7,6 +7,78 @@ import (
 	"testing"
 )
 
+// TestLegible has jig write the skill, and check it, in projects that treat it in different ways.
+func TestLegible(t *testing.T) {
+	t.Parallel()
+
+	const own = "---\nname: legible\n---\n\nLook at the names.\n"
+
+	text, err := files.ReadFile("files/legible.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	jigs := string(text)
+	old := strings.Replace(jigs, "Most code is fine", "Most code was fine", 1)
+
+	for name, tc := range map[string]struct {
+		files  map[string]string
+		want   string // the skill after jig init
+		before bool   // whether jig check finds no fault with the files before that
+	}{
+		"none":                       {nil, jigs, false},
+		"of an older jig":            {map[string]string{legibleSkill: old}, jigs, false},
+		"ignored, as in a new clone": {map[string]string{".gitignore": ".claude/\n"}, jigs, true},
+		"the project's own":          {map[string]string{legibleSkill: own}, own, true},
+		"a command of the project's": {map[string]string{".claude/commands/legible.md": own}, "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var out strings.Builder
+
+			p := project{root: t.TempDir(), out: &out}
+			if _, err := p.output("git", "init", "--quiet"); err != nil {
+				t.Fatal(err)
+			}
+
+			write := func(file, text string) {
+				if err := os.MkdirAll(filepath.Dir(p.path(file)), 0o750); err != nil {
+					t.Fatal(err)
+				}
+
+				if err := os.WriteFile(p.path(file), []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("go.mod", "module example.com/shop\n\ngo 1.27.2\n")
+
+			for file, text := range tc.files {
+				write(file, text)
+			}
+
+			p.ownFilesCurrent()
+
+			if passes := !strings.Contains(out.String(), legibleSkill); passes != tc.before {
+				t.Errorf("jig check finds no fault with the skill = %t, want %t:\n%s", passes, tc.before, out.String())
+			}
+
+			if _, err := p.writeConfig(); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := p.read([]string{legibleSkill})[legibleSkill]; got != tc.want {
+				t.Errorf("jig init leaves the skill as\n%s\nwant\n%s", got, tc.want)
+			}
+
+			// rumdl would wrap jig's skill by the project's own rules, and jig check would then fail.
+			if picked := len(p.pick([]string{legibleSkill}).markdown) > 0; picked != (tc.want == own) {
+				t.Errorf("jig holds the skill to the project's Markdown rules = %t", picked)
+			}
+		})
+	}
+}
+
 func TestProjectsOwnLefthookOutputStays(t *testing.T) {
 	t.Parallel()
 

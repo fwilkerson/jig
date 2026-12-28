@@ -246,10 +246,20 @@ func TestInit(t *testing.T) {
 
 	r.write(goland, strings.Replace(r.read(goland), "\"false\"", "\"true\"", 1)) // only the fast linters
 
+	r.write(".gitignore", ".claude/\n")
+
 	out = r.init()
 	if !strings.Contains(out, "Nothing to write") {
 		t.Errorf("jig init wrote files again:\n%s", out)
 	}
+
+	capture.Text(t, "a repository where git ignores .claude/", "$ go tool jig init\n"+out)
+
+	const skill = ".claude/skills/legible/SKILL.md"
+
+	own[skill] = "---\nname: legible\n---\n\nLook at the names.\n"
+	r.write(skill, own[skill])
+	capture.Text(t, "a repository with its own skill legible", "$ go tool jig init\n"+r.init())
 
 	for name, text := range own {
 		if got := r.read(name); got != text {

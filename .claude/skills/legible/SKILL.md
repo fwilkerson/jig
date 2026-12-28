@@ -1,4 +1,6 @@
 ---
+# jig init writes this file, and writes it again after an upgrade of jig, so a change here is lost. Without this
+# comment, jig leaves the file alone.
 name: legible
 description: Looks at changed Go code for names, comments and small functions that make its reader stop. Run it only where the developer or the project's instructions ask for it.
 argument-hint: <range of commits, or directory of a package>

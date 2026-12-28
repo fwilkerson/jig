@@ -30,6 +30,10 @@
 //	.config/jig/lefthook.yml
 //	.config/jig/rumdl.toml
 //	.config/mise/conf.d/jig.toml
+//	.claude/skills/legible/SKILL.md
+//
+// The last is the skill of the section Legible code below. If the project has a skill or a command legible that jig did
+// not write, jig init leaves that alone and writes none. If git ignores the file, jig check does not ask for it.
 //
 // What a project adds goes in files that jig init leaves alone. It writes lefthook.yml and .rumdl.toml if there are
 // none:
@@ -191,6 +195,18 @@
 // Calls in tests do not count. The list leaves out a function that only moved, one that the code also uses without a
 // call, such as a callback, and those in generated files. The code must compile. After the list, jig once names each
 // file that go does not build on this system.
+//
+// # Legible code
+//
+// The skill legible has Claude Code read changed Go code as someone who sees it for the first time. It raises names,
+// comments and small functions that would make that reader stop, each with what to have instead, and changes nothing.
+// jig once tells it which functions to look at. It takes the same range of commits or directory:
+//
+//	/legible main...HEAD
+//
+// A look runs a model: with Claude Opus 5.6, it cost $0.11 for a change of 30 lines and $0.26 for a package of 2,000.
+// So it is no part of jig check. A session runs the skill where you type it, or where the CLAUDE.md of the project asks
+// for it, for which the README has a text. jig init does not change that file.
 //
 // # Release
 //

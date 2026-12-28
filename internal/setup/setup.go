@@ -1,8 +1,9 @@
 // Package setup gives a Go repository the config that jig shares, and runs the tools that the config is for. [Init]
 // writes it, [Check] and [Fix] run the tools on the repository, and [Hook] runs them on a commit.
 //
-// jig owns each file in .config/jig, and .config/mise/conf.d/jig.toml, and Init writes them again after an upgrade.
-// What a project adds goes in files that Init never changes: mise.toml, lefthook.yml, .rumdl.toml and .golangci.yml.
+// jig owns each file in .config/jig, .config/mise/conf.d/jig.toml, and the skill legible for Claude Code. Init writes
+// them again after an upgrade, but leaves alone a skill legible that jig did not write. What a project adds goes in
+// files that Init never changes: mise.toml, lefthook.yml, .rumdl.toml and .golangci.yml.
 // Init also has GoLand use jig's linters, where a project is open in it.
 package setup
 
@@ -76,6 +77,10 @@ func Init(version string, out io.Writer) error {
 		p.printf("wrote %s\n", name)
 	}
 
+	if own := p.ownLegible(); own != "" {
+		p.printf("left your own %s alone. To have jig's, delete that file, and run go tool jig init again.\n", own)
+	}
+
 	installed, left, err := p.installHook()
 	if err != nil {
 		return err
@@ -104,6 +109,11 @@ func Init(version string, out io.Writer) error {
 			"this in .rumdl.toml, above what you keep of yours: extends = %q", config, rumdlConfig))
 	}
 
+	if p.ownLegible() == "" && p.ignores(legibleSkill) {
+		left = append(left, fmt.Sprintf("git ignores %s, so other clones lack it. Run git add --force %[1]s "+
+			"to commit it all the same.", legibleSkill))
+	}
+
 	if left = slices.Concat(left, tasks, versions, golandTodo); len(left) > 0 {
 		p.printf("\nLeft for you to do:\n")
 	}
@@ -125,10 +135,13 @@ const (
 	miseConfig     = ".config/mise/conf.d/jig.toml"
 	rumdlConfig    = ".config/jig/rumdl.toml"
 
+	// legibleSkill is where Claude Code finds /legible.
+	legibleSkill = ".claude/skills/legible/SKILL.md"
+
 	// vendored lists the modules in a vendor directory, which go refuses if go.mod says otherwise.
 	vendored = "vendor/modules.txt"
 
-	// owned is in the first line of each file that jig owns.
+	// owned is in the first line of each file that jig owns. In a skill, that is the first line of its front matter.
 	owned = "jig init writes this file"
 )
 
@@ -184,7 +197,7 @@ func (p project) command(name string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// config returns the content of each file that jig owns.
+// config returns the content of each file that jig owns. That leaves out the skill where the project has its own.
 func (p project) config() (map[string]string, error) {
 	mod, err := p.goMod()
 	if err != nil {
@@ -193,10 +206,15 @@ func (p project) config() (map[string]string, error) {
 
 	config := map[string]string{}
 
-	for path, source := range map[string]string{
+	sources := map[string]string{
 		golangciConfig: "golangci.yml", lefthookConfig: "lefthook.yml", miseConfig: "mise.toml",
 		rumdlConfig: "rumdl.toml",
-	} {
+	}
+	if p.ownLegible() == "" {
+		sources[legibleSkill] = "legible.md"
+	}
+
+	for path, source := range sources {
 		text, err := files.ReadFile("files/" + source)
 		if err != nil {
 			return nil, err
@@ -251,6 +269,12 @@ func (p project) goMod() (goMod, error) {
 	}
 
 	return mod, json.Unmarshal([]byte(out), &mod)
+}
+
+// ignores reports whether git ignores the file at path. It ignores none that is staged or committed.
+func (p project) ignores(path string) bool {
+	_, err := p.output("git", "check-ignore", "--quiet", "--", path)
+	return err == nil
 }
 
 // installHook has git run lefthook on each commit in this clone, unless that would stop a hook of the project's own.
@@ -360,6 +384,17 @@ func (p project) mentions(path, text string) bool {
 // output runs a command and returns what it prints to stdout. The error holds what the command prints to stderr.
 func (p project) output(name string, args ...string) (string, error) {
 	return output(p.command(name, args...))
+}
+
+// ownLegible returns the path of the project's own /legible, or an empty string if it has none.
+func (p project) ownLegible() string {
+	// jig's skill would hide a command of the same name.
+	path := p.find([]string{legibleSkill, ".claude/commands/legible.md"})
+	if path == "" || writtenByJig(p.read([]string{path})[path]) {
+		return ""
+	}
+
+	return path
 }
 
 // path returns the path of a file that name gives from the root. name may also be a full path, as git gives for a hook
@@ -531,7 +566,7 @@ func (p project) writeConfig() ([]string, error) {
 	}
 
 	for path, text := range p.read(stale) {
-		if first, _, _ := strings.Cut(text, "\n"); !strings.Contains(first, owned) {
+		if !writtenByJig(text) {
 			return nil, fmt.Errorf("jig did not write %s, and needs that path for its own config. Move your file", path)
 		}
 	}
@@ -606,4 +641,10 @@ func output(cmd *exec.Cmd) (string, error) {
 	}
 
 	return string(out), nil
+}
+
+// writtenByJig reports whether text is that of a file that jig owns.
+func writtenByJig(text string) bool {
+	first, _, _ := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n")
+	return strings.Contains(first, owned)
 }

@@ -275,12 +275,15 @@ func (p project) lintsFiles(packages, files []string) (bool, error) {
 	return passes, nil
 }
 
-// ownFilesCurrent reports whether each file of jig's is as this version writes it, and prints those that are not.
+// ownFilesCurrent reports whether each file of jig's is as this version writes it, and prints those that are not. It
+// passes over a skill that git ignores, since a new clone does not have that.
 func (p project) ownFilesCurrent() bool {
 	stale, err := p.stale()
 	if err != nil {
 		p.printf("%v\n", err)
 	}
+
+	stale = slices.DeleteFunc(stale, func(path string) bool { return path == legibleSkill && p.ignores(path) })
 
 	for _, path := range stale {
 		p.printf("%s is not as this version of jig writes it. Run go tool jig init.\n", path)
@@ -294,8 +297,8 @@ func (p project) passes(name string, args ...string) bool {
 	return p.runShown(p.command(name, args...))
 }
 
-// pick selects those of files that jig holds to its rules. That leaves out a generated file, a link, and each file of
-// a directory that go ignores, such as testdata.
+// pick selects those of files that jig holds to its rules. That leaves out a generated file, a link, jig's own skill,
+// which a project's rules for Markdown could change, and each file of a directory that go ignores, such as testdata.
 func (p project) pick(files []string) selection {
 	var s selection
 
@@ -306,6 +309,10 @@ func (p project) pick(files []string) selection {
 
 		switch path.Ext(name) {
 		case ".md", ".markdown":
+			if name == legibleSkill && p.ownLegible() == "" {
+				continue
+			}
+
 			if !slices.ContainsFunc(strings.Split(name, "/"), func(dir string) bool {
 				return dir == "testdata" || dir == "vendor"
 			}) {

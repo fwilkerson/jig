@@ -58,8 +58,8 @@ An editor takes one config, so it does not show what the rules in your `.golangc
 
 ## Add your own rules
 
-`jig init` writes the files in `.config/jig/`, and `.config/mise/conf.d/jig.toml`, again after each upgrade. Put what is
-yours in these, which it leaves alone:
+`jig init` writes the files in `.config/jig/`, `.config/mise/conf.d/jig.toml` and `.claude/skills/legible/SKILL.md`
+again after each upgrade. Put what is yours in these, which it leaves alone:
 
 | File            | For                                                                        |
 |-----------------|----------------------------------------------------------------------------|
@@ -161,6 +161,29 @@ order/order.go:31: Order.addTax, called at order/order.go:58 in Order.total
 ```
 
 A function in this list is no problem, and `jig check` says nothing of it.
+
+## Have an agent look for what stops a reader
+
+`jig init` gives the project the skill `legible` for [Claude Code](https://code.claude.com/docs). It reads changed Go
+code as someone who sees it for the first time, and raises names, comments and small functions that would make that
+reader stop. Each find says what to have instead. The skill changes nothing itself. Give it a range of commits, or the
+directory of a package:
+
+```text
+/legible main...HEAD
+```
+
+A look runs a model: with Claude Opus 5.6, it cost $0.11 for a change of 30 lines and $0.26 for a package of 2,000. So
+`jig check` does not run it. To have each session run it on its own work, put this in the `CLAUDE.md` of your project,
+as [jig's own](CLAUDE.md) does. `jig init` does not change that file:
+
+```markdown
+When you changed Go code outside of tests, commit, and run the skill `legible` once with the range of your work, such as
+`main...HEAD`. List in your report each thing that it raised, and whether you fixed it or why not.
+```
+
+If your project has a skill or a command `legible` of its own, `jig init` leaves that alone and says so. It also says
+how to commit the skill where git ignores `.claude/`.
 
 ## Release
 
