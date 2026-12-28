@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/fwilkerson/jig/internal/order"
 )
@@ -21,11 +23,16 @@ import (
 // ErrFound says that a check found something, which it has printed.
 var ErrFound = errors.New("found a problem")
 
-// Check runs each check on the whole project that the working directory is in, and changes nothing.
+// Check runs each check on the whole project that the working directory is in, and changes nothing. The checks run at
+// the same time. Check then prints what those that failed found, or one line if none did.
 func Check(out io.Writer) error {
 	p, err := open(out)
 	if err != nil {
 		return err
+	}
+
+	if _, err := exec.LookPath("mise"); err != nil {
+		return errNoMise // which each check would say in its own words
 	}
 
 	all, err := p.all()
@@ -38,37 +45,40 @@ func Check(out io.Writer) error {
 		return err
 	}
 
+	checks := p.checks(all, stale)
+	printed := make([]bytes.Buffer, len(checks))
+	passed := make([]bool, len(checks))
+
+	var running sync.WaitGroup
+
+	for i, c := range checks {
+		running.Go(func() {
+			own := p
+			own.out = &printed[i]
+			passed[i] = c.passes(own)
+		})
+	}
+
+	running.Wait()
+
 	var failed []string
 
-	record := func(name string, passed bool) {
-		if !passed {
-			failed = append(failed, name)
+	for i, c := range checks {
+		if !passed[i] {
+			failed = append(failed, c.name)
+
+			p.printf("%s", &printed[i])
 		}
 	}
 
-	for _, path := range stale {
-		p.printf("%s is not as this version of jig writes it. Run go tool jig init.\n", path)
-	}
-
-	record("jig init", len(stale) == 0)
-	record("go mod tidy", p.passes("go", "mod", "tidy", "-diff"))
-	record("jig sort", p.sorted(all.goFiles))
-	record("golangci-lint", p.lints(all.packages))
-	record("rumdl", p.rumdl("check", all.markdown))
-
-	tested, err := p.test(p.root, []string{"./..."}, out)
-	if err != nil {
-		return err
-	}
-
-	record("go test", tested)
-
 	if len(failed) > 0 {
 		p.printf("\njig: these found a problem: %s. Run go tool jig fix to fix what a tool can.\n",
-			strings.Join(failed, ", "))
+			strings.Join(slices.Compact(failed), ", "))
 
 		return ErrFound
 	}
+
+	p.printf("jig: every check passed.\n")
 
 	return nil
 }
@@ -128,6 +138,12 @@ func Fix(names []string, out io.Writer) error {
 	return p.write(siblings)
 }
 
+// check is one of the checks that Check runs. It prints to the project's out, which is its own.
+type check struct {
+	name   string
+	passes func(project) bool
+}
+
 // selection is what a command works on, by paths from the project's root.
 type selection struct {
 	goFiles  []string // the files to sort
@@ -153,6 +169,31 @@ func (p project) all() (selection, error) {
 	})
 
 	return s, err
+}
+
+// checks returns what Check runs, in the order in which it prints what they find. The tests come first, since they can
+// print a lot. An agent that sees only the end, as kiln shows it, then still sees what the others found.
+func (p project) checks(all selection, stale []string) []check {
+	checks := []check{
+		{"go test", project.testsAll},
+		{"jig init", func(p project) bool {
+			for _, path := range stale {
+				p.printf("%s is not as this version of jig writes it. Run go tool jig init.\n", path)
+			}
+
+			return len(stale) == 0
+		}},
+		{"go mod tidy", func(p project) bool { return p.passes("go", "mod", "tidy", "-diff") }},
+		{"jig sort", func(p project) bool { return p.sorted(all.goFiles) }},
+	}
+
+	for _, config := range p.lintConfigs() {
+		checks = append(checks, check{"golangci-lint", func(p project) bool {
+			return p.passes("mise", append(lintArgs(config), all.packages...)...)
+		}})
+	}
+
+	return append(checks, check{"rumdl", func(p project) bool { return p.rumdl("check", all.markdown) }})
 }
 
 // fix has each tool fix what it can. What one of them did may give another more to do, so it goes on until nothing
@@ -196,23 +237,13 @@ func (p project) inModule(dir string) bool {
 	return true
 }
 
-// lintConfigs returns the configs to run golangci-lint with, one after the other, since it cannot join two.
+// lintConfigs returns the configs to run golangci-lint with, each in a run of its own, since it cannot join two.
 func (p project) lintConfigs() []string {
 	if own := p.find(golangciNames); own != "" {
 		return []string{golangciConfig, own}
 	}
 
 	return []string{golangciConfig}
-}
-
-// lints runs golangci-lint with jig's config, and then with the project's own.
-func (p project) lints(packages []string) bool {
-	passes := true
-	for _, config := range p.lintConfigs() {
-		passes = p.passes("mise", append(lintArgs(config), packages...)...) && passes
-	}
-
-	return passes
 }
 
 // lintsFiles runs golangci-lint on packages, prints what it finds in files, and reports whether that is nothing. It
@@ -429,7 +460,7 @@ func (p project) write(content map[string]string) error {
 func lintArgs(config string) []string {
 	return []string{
 		"exec", "--", "golangci-lint", "run", "--config", config,
-		"--issues-exit-code=1", "--path-mode=", "--path-prefix=",
+		"--issues-exit-code=1", "--path-mode=", "--path-prefix=", "--show-stats=false",
 		// Without this, golangci-lint fails while another run of it goes on. They can share its cache, which is a fork
 		// of Go's build cache, made for many processes at once.
 		"--allow-parallel-runners",

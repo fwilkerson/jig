@@ -13,6 +13,50 @@ import (
 	"github.com/fwilkerson/jig/capture"
 )
 
+// TestCheck checks a project that has a problem for most of the checks, and packages that pass.
+func TestCheck(t *testing.T) {
+	t.Parallel()
+
+	r := newRepo(t)
+	r.write("cart.go", "package shop\n\nimport \"os\"\n\nfunc parse() { os.WriteFile(\"x\", nil, 0o600) }\n\n"+
+		"func Checkout() { parse() }\n")
+	r.write("cart_test.go", "package shop\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\n\nfunc TestCart(t *testing.T) {\n"+
+		"\tfmt.Println(\"ok  \\texample.org/other\\t0.1s\")\n\tt.Error(\"the total is 3, want 4\")\n}\n")
+	r.write("page/page.go", "package page\n")
+	r.write("tax/tax.go", "package tax\n")
+	r.write("tax/tax_test.go", "package tax\n\nimport \"testing\"\n\nfunc TestTax(*testing.T) {}\n")
+	r.write("README.md", "# Shop\n\nSee [the prices](prices.md).\n")
+	r.init()
+
+	out, err := r.jig("check")
+	if err == nil {
+		t.Error("jig check passed, want a failure")
+	}
+
+	capture.Text(t, "a project with a few problems", "$ go tool jig check\n"+withoutTimes(out))
+
+	// The tests come first, since kiln shows an agent only the end of a long output.
+	rest := out
+	for _, want := range []string{
+		"ok  \texample.org/other\t0.1s\n", "cart_test.go:10: the total is 3, want 4\n", "FAIL\texample.com/shop\t",
+		"cart.go:7: Checkout is out of order", "cart.go:5:", "README.md:3:",
+		"these found a problem: go test, jig sort, golangci-lint, rumdl.",
+	} {
+		_, after, found := strings.Cut(rest, want)
+		if !found {
+			t.Fatalf("jig check does not show %q, or shows it too early:\n%s", want, out)
+		}
+
+		rest = after
+	}
+
+	for _, passed := range []string{"example.com/shop/page", "example.com/shop/tax", "issues"} {
+		if strings.Contains(out, passed) {
+			t.Errorf("jig check shows %q, which is no problem:\n%s", passed, out)
+		}
+	}
+}
+
 // TestCommit commits through git, lefthook and golangci-lint in a repository that jig init set up.
 func TestCommit(t *testing.T) {
 	t.Parallel()
@@ -43,7 +87,10 @@ func TestCommit(t *testing.T) {
 
 		const sibling = "package main\n\nfunc init() {\n\tn := 1\n\tn++\n\tprintln(n)\n\tif n > 1 {\n\t\treturn\n\t}\n\tprintln(n)\n}\n"
 		r.write("later.go", sibling)
-		r.git("commit", "-m", "cart")
+
+		if out := r.git("commit", "-q", "-m", "cart"); out != "" {
+			t.Errorf("a commit that passes shows %q, want nothing", out)
+		}
 
 		if got := r.read("later.go"); got != sibling {
 			t.Errorf("the commit changed later.go, which is not staged, to\n%s", got)
@@ -136,8 +183,8 @@ func TestCommit(t *testing.T) {
 		r.git("add", "save.go")
 
 		out, err := r.command("git", "commit", "-m", "save").CombinedOutput()
-		if err == nil || !strings.Contains(string(out), "save.go:6:") {
-			t.Errorf("git commit = %v, want a failure that names save.go:6:\n%s", err, out)
+		if err == nil || !strings.Contains(string(out), "save.go:6:") || strings.Contains(string(out), "\x1b") {
+			t.Errorf("git commit = %v, want a failure that names save.go:6, without colour:\n%q", err, out)
 		}
 	})
 }
@@ -151,7 +198,7 @@ func TestInit(t *testing.T) {
 		".golangci.yml":         "version: \"2\"\nlinters:\n  default: none\n  enable: [misspell]\n",
 		".git/hooks/pre-commit": "#!/bin/sh\necho my own hook\n",
 		".rumdl.toml":           "[global]\nline-length = 80\n",
-		"lefthook.yml":          "pre-commit:\n  jobs:\n    - run: echo my own job\n",
+		"lefthook.yml":          "output: [summary]\npre-commit:\n  jobs:\n    - run: echo my own job\n",
 		"mise.toml":             "[tasks.check]\nhide = true\nrun = \"echo my own check\"\n",
 	}
 
@@ -173,6 +220,11 @@ func TestInit(t *testing.T) {
 
 	if got := r.read(goland); got != broken {
 		t.Errorf("jig init changed %s, which is no XML, to\n%s", goland, got)
+	}
+
+	// lefthook would go by jig's file, and not by the project's.
+	if hook := r.read(".config/jig/lefthook.yml"); strings.Contains(hook, "\noutput:") {
+		t.Errorf("lefthook.yml sets output, and jig's file sets it too:\n%s", hook)
 	}
 
 	r.write(goland, strings.Replace(broken, "<component\n", "</project>", 1))
@@ -290,9 +342,13 @@ func TestPassedTestsDoNotRunAgain(t *testing.T) {
 	t.Parallel()
 
 	r := newRepo(t)
-	// With the path of r in it, the test has never passed before, so go cannot answer from an earlier run of this one.
+	// go ignores that the test changes this file, which is in no module. Its path is new, so the test has never passed
+	// before, and go cannot answer from an earlier run of this one.
+	runs := filepath.Join(t.TempDir(), "runs")
 	r.write("seen/seen_test.go", "package seen\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\n"+
-		"func TestSeen(t *testing.T) {\n\tt.Log("+strconv.Quote(r.dir)+")\n\n\tfor _, v := range os.Environ() {\n"+
+		"func TestSeen(t *testing.T) {\n\tf, err := os.OpenFile("+strconv.Quote(runs)+", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)\n"+
+		"\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\n"+
+		"\tif _, err := f.WriteString(\"run\\n\"); err != nil {\n\t\tt.Fatal(err)\n\t}\n\n\tfor _, v := range os.Environ() {\n"+
 		"\t\tname, _, _ := strings.Cut(v, \"=\")\n\t\tos.Getenv(name)\n\t}\n}\n")
 	r.init()
 	r.git("add", "-A")
@@ -307,8 +363,12 @@ func TestPassedTestsDoNotRunAgain(t *testing.T) {
 	r.git("worktree", "add", "-q", other.dir)
 
 	out, err := other.jig("check")
-	if err != nil || !regexp.MustCompile(`ok .*/seen\s+\(cached\)`).MatchString(out) {
-		t.Errorf("jig check = %v, want it to pass without running the test again:\n%s", err, out)
+	if err != nil || out != "jig: every check passed.\n" {
+		t.Errorf("jig check = %v, want a pass that takes one line:\n%s", err, out)
+	}
+
+	if ran, err := os.ReadFile(runs); string(ran) != "run\n" {
+		t.Errorf("the test wrote %q (%v), want it to run once", ran, err)
 	}
 }
 
@@ -375,8 +435,7 @@ func TestTestSeesWhatMiseSets(t *testing.T) {
 		t.Error("jig test passed without the variable in mise.toml, want a failure")
 	}
 
-	capture.Text(t, "a test that needs a variable of the shell", "$ go tool jig test\n"+
-		regexp.MustCompile(`\d+\.\d+s`).ReplaceAllString(out, "0.00s"))
+	capture.Text(t, "a test that needs a variable of the shell", "$ go tool jig test\n"+withoutTimes(out))
 
 	r.write("mise.toml", "[env]\nSHOP_DB = \"{{env.SHOP_DB}}\"\n")
 	r.env = append(r.env, "MISE_TRUSTED_CONFIG_PATHS=/") // mise asks for trust in a config with variables
@@ -516,7 +575,6 @@ func newRepo(t *testing.T) repo {
 		"GOWORK=off",
 		"GIT_CONFIG_GLOBAL=/dev/null", // so git goes by no setting of the developer's own, such as core.hooksPath
 		"GIT_CONFIG_NOSYSTEM=1",
-		"LEFTHOOK_OUTPUT=execution_out", // without the times
 	}}
 	r.write("go.mod", "module example.com/shop\n\ngo 1.27.2\n\nreplace github.com/fwilkerson/jig => "+jig+"\n")
 
@@ -533,4 +591,9 @@ func newRepo(t *testing.T) repo {
 	r.git("config", "maintenance.auto", "false") // which would go on after a commit, while a test copies the repository
 
 	return r
+}
+
+// withoutTimes replaces each time in what go test printed, which differs from run to run.
+func withoutTimes(out string) string {
+	return regexp.MustCompile(`\d+\.\d+s`).ReplaceAllString(out, "0.00s")
 }

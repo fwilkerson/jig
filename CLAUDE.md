@@ -6,6 +6,9 @@ touch before you change it.
 
 Other modules require this one. A change to an exported name, a flag or an output reaches them at their next upgrade.
 
+Agents read most of what jig prints. So a message says what to do about a problem, and nothing says that all is well
+more than once.
+
 Where the session has an `LSP` tool, prefer it to text search for a definition, references or implementations in Go
 code.
 

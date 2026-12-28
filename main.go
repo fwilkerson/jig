@@ -34,7 +34,7 @@
 //
 //	.golangci.yml    linters of the project's own. jig check runs golangci-lint with it too
 //	.rumdl.toml      Markdown settings, such as files to exclude
-//	lefthook.yml     jobs for git's hooks
+//	lefthook.yml     jobs for git's hooks, and what lefthook prints
 //	mise.toml        tasks and tools
 //
 // If there is a directory .idea, jig init also has GoLand show what jig's linters find, and jig check says nothing of
@@ -48,9 +48,19 @@
 //
 // # Check
 //
-// jig check runs go mod tidy -diff, jig sort -l, golangci-lint, rumdl and the tests, and exits 1 if one of them
-// finds a problem. It takes golangci-lint and rumdl from mise. It also fails if one of jig's own files is not as this
-// version of jig writes it.
+// jig check runs go mod tidy -diff, jig sort -l, golangci-lint, rumdl and the tests at the same time, and exits 1 if
+// one of them finds a problem. It takes golangci-lint and rumdl from mise. It also fails if one of jig's own files is
+// not as this version of jig writes it.
+//
+// It prints one line if all is well. Otherwise it prints what failed once all checks have ended: first what go test
+// prints of the packages that fail, then what the other checks found, and last a line that names the checks that
+// failed.
+//
+// # Commit hook
+//
+// The hook prints nothing for a commit that passes. For one that it stops, it prints what the job that failed printed.
+// To have lefthook print more, set output or colors in lefthook.yml, and run go tool jig init. That takes the setting
+// out of jig's own file, which would override yours.
 //
 // # Tests
 //

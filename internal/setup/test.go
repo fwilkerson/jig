@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -146,6 +148,34 @@ func (p project) testPath(path string) (string, error) {
 	})
 
 	return strings.Join(dirs, ":"), nil
+}
+
+// testsAll tests each package of the module, and reports whether all pass. It prints what go test does of those that
+// fail.
+func (p project) testsAll() bool {
+	mod, err := p.goMod()
+	if err != nil {
+		p.printf("%v\n", err)
+		return false
+	}
+
+	var printed bytes.Buffer
+
+	run := p
+	run.out = &printed
+
+	passes, err := run.test(p.root, []string{"./..."}, &printed)
+	if err != nil {
+		p.printf("%v\n", err)
+		return false
+	}
+
+	// With -json, go would say which line is its own, but it would not count a pass without -json. A test may print
+	// such a line too, but hardly one that names a package of this module.
+	passed := regexp.MustCompile(`(?m)^(ok  |\?   )\t` + regexp.QuoteMeta(mod.Module.Path) + `[/\t].*\n`)
+	p.printf("%s", passed.ReplaceAll(printed.Bytes(), nil))
+
+	return passes
 }
 
 // miseData returns the directory in which mise keeps its tools.

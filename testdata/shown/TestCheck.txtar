@@ -1,0 +1,19 @@
+TestCheck shows each state below. go test writes this file again on each run.
+-- a project with a few problems --
+$ go tool jig check
+ok  	example.org/other	0.00s
+--- FAIL: TestCart (0.00s)
+    cart_test.go:10: the total is 3, want 4
+FAIL
+FAIL	example.com/shop	0.00s
+FAIL
+
+jig: tests see only a few of the variables that are set here. Set another that they need under [env] in mise.toml.
+And the paths that runtime.Caller gives are not on disk, so tests have to find files from their working directory.
+cart.go:7: Checkout is out of order: it goes above parse. Run go tool jig sort to fix the order.
+cart.go:5:28: Error return value of `os.WriteFile` is not checked (errcheck)
+func parse() { os.WriteFile("x", nil, 0o600) }
+                           ^
+README.md:3:18: [MD057] Relative link 'prices.md' does not exist
+
+jig: these found a problem: go test, jig sort, golangci-lint, rumdl. Run go tool jig fix to fix what a tool can.

@@ -153,6 +153,9 @@ var (
 	}
 )
 
+// lefthookSetting matches a setting of how lefthook prints, in YAML, TOML or JSON.
+var lefthookSetting = regexp.MustCompile(`(?m)(?:^|[{,])\s*["']?(output|colors)["']?\s*[:=]`)
+
 // toolPin matches the name and version of a tool in jig's mise config. It leaves out go, whose version comes from
 // go.mod.
 var toolPin = regexp.MustCompile(`(?m)^(golangci-lint|lefthook|rumdl) = "(.*)"`)
@@ -195,6 +198,12 @@ func (p project) config() (map[string]string, error) {
 		}
 
 		config[path] = strings.ReplaceAll(string(text), "GO_VERSION", mod.Go)
+	}
+
+	// In lefthook, a file overrides the one that extends it, so what the project sets itself has to go from jig's.
+	lefthook := p.find(lefthookNames)
+	for _, set := range lefthookSetting.FindAllStringSubmatch(p.read([]string{lefthook})[lefthook], -1) {
+		config[lefthookConfig] = strings.Replace(config[lefthookConfig], "\n"+set[1]+": false\n", "\n", 1)
 	}
 
 	return config, nil

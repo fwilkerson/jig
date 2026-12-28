@@ -1,6 +1,5 @@
 TestCommit/stops_at_a_partly_staged_Markdown_file shows each state below. go test writes this file again on each run.
 -- a commit of a part of a file that jig has to fix --
-
 │ jig › exit status 1
   README.md: jig has to fix this file, but only a part of its changes is staged, and the fix could move the rest to the wrong place.
   Nothing changed. Run go tool jig fix README.md, stage what you want again, and commit.
