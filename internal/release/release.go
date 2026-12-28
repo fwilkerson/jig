@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -373,8 +373,8 @@ func (r *release) findRelease(ctx context.Context) error {
 		Tag    string `json:"tag_name"`
 		URL    string `json:"html_url"`
 		APIURL string `json:"url"`
-		Body   string
-		Draft  bool
+		Body   string `json:"body"`
+		Draft  bool   `json:"draft"`
 	}
 	if err := json.Unmarshal([]byte(out), &releases); err != nil {
 		return fmt.Errorf("gh api: %w", err)
@@ -809,7 +809,9 @@ func prepare(ctx context.Context, version, notesPath string) (*release, error) {
 		return nil, err
 	}
 
-	var tasks []struct{ Name string }
+	var tasks []struct {
+		Name string `json:"name"`
+	}
 
 	out, err := r.output(ctx, "mise", "tasks", "ls", "--hidden", "--json")
 	if err == nil {

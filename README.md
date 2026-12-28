@@ -21,7 +21,7 @@ a file, and how it works below. `go doc github.com/fwilkerson/jig` states it, an
 
 ## Set a project up
 
-You need macOS or Linux, Go 1.27.2 or later, and [mise](https://mise.jdx.dev), which installs the other tools. Run this
+You need macOS or Linux, Go 1.27.5 or later, and [mise](https://mise.jdx.dev), which installs the other tools. Run this
 at the root of a git repository that is a Go module:
 
 ```sh

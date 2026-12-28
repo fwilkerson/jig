@@ -10,7 +10,7 @@ package setup
 import (
 	"bytes"
 	"embed"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -481,7 +481,10 @@ func (p project) taskTodo() (check string, todo []string, err error) {
 		return "", nil, err
 	}
 
-	var tasks []struct{ Name, Source string }
+	var tasks []struct {
+		Name   string `json:"name"`
+		Source string `json:"source"`
+	}
 	if err := json.Unmarshal([]byte(out), &tasks); err != nil {
 		return "", nil, fmt.Errorf("mise tasks ls --json: %w", err)
 	}
@@ -529,8 +532,10 @@ func (p project) versionTodo() ([]string, error) {
 	}
 
 	var tools map[string][]struct {
-		Version string
-		Source  struct{ Path string }
+		Version string `json:"version"`
+		Source  struct {
+			Path string `json:"path"`
+		} `json:"source"`
 	}
 	if err := json.Unmarshal([]byte(out), &tools); err != nil {
 		return nil, fmt.Errorf("mise ls --current --json: %w", err)

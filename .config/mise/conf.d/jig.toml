@@ -5,7 +5,7 @@
 min_version = "2026.12.12"
 
 [tools]
-go = "1.27.2" # as in go.mod
+go = "1.27.5" # as in go.mod
 golangci-lint = "2.16.0"
 lefthook = "2.3.3"
 rumdl = "0.4.2"

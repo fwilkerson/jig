@@ -3,7 +3,9 @@ package typed
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/importer"
@@ -60,9 +62,12 @@ func Load(root string, patterns ...string) ([]Package, error) {
 
 	exports := map[string]string{}
 
-	for dec := json.NewDecoder(bytes.NewReader(out)); dec.More(); {
+	// go list prints one object after another, and no list.
+	for dec := jsontext.NewDecoder(bytes.NewReader(out)); ; {
 		var p listedPackage
-		if err := dec.Decode(&p); err != nil {
+		if err := json.UnmarshalDecode(dec, &p); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
 			return nil, err
 		}
 

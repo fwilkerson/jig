@@ -31,9 +31,9 @@ const (
 
 // run is a run of a workflow, as GitHub describes it.
 type run struct {
-	Path       string // of the workflow's file
-	Status     string // "completed" once it ended
-	Conclusion string
+	Path       string `json:"path"`   // of the workflow's file
+	Status     string `json:"status"` // "completed" once it ended
+	Conclusion string `json:"conclusion"`
 	URL        string `json:"html_url"`
 }
 

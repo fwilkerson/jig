@@ -655,7 +655,7 @@ func newRepo(t *testing.T) repo {
 		"GIT_CONFIG_GLOBAL=/dev/null", // so git goes by no setting of the developer's own, such as core.hooksPath
 		"GIT_CONFIG_NOSYSTEM=1",
 	}}
-	r.write("go.mod", "module example.com/shop\n\ngo 1.27.2\n\nreplace github.com/fwilkerson/jig => "+jig+"\n")
+	r.write("go.mod", "module example.com/shop\n\ngo 1.27.5\n\nreplace github.com/fwilkerson/jig => "+jig+"\n")
 
 	// With this project's lock file, mise has nothing to look up on the network.
 	lock, err := os.ReadFile(".config/mise/mise.lock")
