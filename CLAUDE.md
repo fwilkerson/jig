@@ -9,9 +9,6 @@ Other modules require this one. A change to an exported name, a flag or an outpu
 Agents read most of what jig prints, and the developer the rest, at a terminal. So a message says what to do about a
 problem, and an agent reads no more than one line about what is well.
 
-Where the session has an `LSP` tool, prefer it to text search for a definition, references or implementations in Go
-code.
-
 The gate, `mise run check`, takes at most 5 seconds after a change to any package. Where nothing changed, `jig check`
 adds at most 1 to what `go test` takes in a project. Agents run both again and again, and each project that uses jig
 pays for the second, so their time decides how fast work gets done. Go by the median of several runs on a quiet machine.
