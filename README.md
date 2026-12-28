@@ -183,8 +183,19 @@ if the published version does not work:
 run = "go run ./internal/tryrelease"
 ```
 
-Without the task, the release is out untried, and the output says so. No workflow of yours may create the release on
-GitHub too. One that adds files to it can start on the event `release`.
+Without the task, the release is out untried, and the output says so.
+
+If your release has files, such as a program for each system, build them in the task `build-release`. It gets the
+version and the path of an empty folder, and what it leaves there goes on the release:
+
+```toml
+[tasks.build-release]
+run = "./build.sh"
+```
+
+It runs on your machine, in a clean checkout of the tag and before that is pushed. So a build that fails uses up no
+version, and nobody sees the release without its files. A workflow that creates the release or builds its files has to
+go.
 
 `go doc github.com/fwilkerson/jig` says what it checks first, and which workflows it waits for.
 

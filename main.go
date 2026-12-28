@@ -204,9 +204,11 @@
 //
 //  1. It pushes main to the remote origin.
 //  2. It waits until each workflow on GitHub that this push starts has passed. It reads from their files which do.
-//  3. It pushes an annotated tag that holds the notes. The config of git says whether git signs it.
-//  4. It creates the release on GitHub with gh, with the same notes.
-//  5. It runs the mise task try-release with the version, as in mise run try-release v0.5.0. The task has to fail if
+//  3. It creates an annotated tag that holds the notes. The config of git says whether git signs it.
+//  4. It runs the mise task build-release, which builds the files of the release.
+//  5. It pushes the tag.
+//  6. It creates the release on GitHub with gh, with the same notes and the files.
+//  7. It runs the mise task try-release with the version, as in mise run try-release v0.5.0. The task has to fail if
 //     the published version does not work.
 //
 // Where a step fails, it says why and what to do, and exits with 1. The same command then goes on from there: it looks
@@ -214,13 +216,34 @@
 //
 // Before the first step, it checks all that it can: the branch, changes that are not committed, commits that main
 // lacks, the version, the notes and the login of gh. It never moves or deletes a tag or a release that is out. If the
-// push of a new tag fails, it deletes the tag in the clone, so that the tag can go on the commit that fixes the cause.
+// build or the push of a new tag fails, it deletes the tag in the clone, so that the tag can go on the commit that
+// fixes the cause.
 //
 // A project without a workflow or without try-release gets its release too, and the output says what it went without.
 // If workflows start only for some paths, and none starts within 5 minutes, there is no CI to wait for either.
 //
-// Since jig release creates the release on GitHub, no workflow of the project may do so. One that adds files to it can
-// start on the event release.
+// # Files of a release
+//
+// A project whose release has files, such as a program for each system, builds them in the mise task build-release:
+//
+//	[tasks.build-release]
+//	run = "./build.sh"
+//
+// jig release runs it as mise run build-release v0.5.0 /path/of/a/folder. The folder is empty, and each file that the
+// task leaves there goes on the release. The task fails if it leaves none, an empty file or a folder. The last line of
+// jig release then says how many files there are:
+//
+//	jig: v0.5.0 is out with 2 files, and try-release passed. See https://github.com/ada/shop/releases/tag/v0.5.0
+//
+// The task runs in a clean checkout of the tag, which jig deletes afterwards. So it sees no file that git does not
+// track, and go build stamps the program with the version. mise trusts the config there.
+//
+// Nobody sees the release before it has all files: gh uploads them to a draft, and then publishes that. If someone ends
+// gh meanwhile, the draft can stay. jig release then stops, and says how to delete it.
+//
+// The build runs on your machine, and not on GitHub. There it would take longer and fail more often, and could not add
+// a file to a release that is immutable. So a workflow of the project that creates the release or builds its files has
+// to go.
 package main
 
 import (
@@ -291,7 +314,12 @@ func main() {
 		// /legible passes on the first word that it was given, and kiln puts a comma and a sentence after the range.
 		err = listCalledOnce(strings.TrimSuffix(flags.Arg(0), ","))
 	case "release":
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		ends := []os.Signal{os.Interrupt, syscall.SIGTERM}
+		if !signal.Ignored(syscall.SIGHUP) { // as under nohup
+			ends = append(ends, syscall.SIGHUP) // from a terminal that someone closes
+		}
+
+		ctx, stop := signal.NotifyContext(context.Background(), ends...)
 		err = release.Run(ctx, flags.Arg(0), flags.Arg(1), os.Stdout, style())
 
 		stop()

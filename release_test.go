@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -35,6 +36,71 @@ func TestRelease(t *testing.T) {
 	if got := github.read("releases.json"); !strings.Contains(got, fmt.Sprintf("%q", notes)) {
 		t.Errorf("GitHub has the releases\n%s\nwant one with the notes\n%s", got, notes)
 	}
+}
+
+// TestReleaseFiles stops the release of a project with files at each step that these add.
+func TestReleaseFiles(t *testing.T) {
+	t.Parallel()
+
+	s := newShop(t)
+	temp := t.TempDir()
+	s.env = append(s.env, "TMPDIR="+temp)
+
+	// The build fails if it sees more than the tag, and leaves a folder that only a chmod lets anyone delete.
+	s.write("build.sh", "#!/bin/sh\necho \"build $1\" >>\"$FAKE_GITHUB/log\"\n"+
+		"rm \"$FAKE_GITHUB/end build\" 2>/dev/null && kill -TERM \"$(cat \"$FAKE_GITHUB/jig\")\" && sleep 9\n"+
+		"test \"$(git describe --dirty) $(git status --short --ignored)\" = \"$1 \" || exit 1\n"+
+		"mkdir cache && touch cache/mod && chmod 500 cache\n"+
+		"cat \"$FAKE_GITHUB/broken build\" 2>/dev/null && exit 1\necho arm >\"$2/shop_arm64\"\necho amd >\"$2/shop_amd64\"\n")
+	s.write("mise.toml", s.read("mise.toml")+"\n[tasks.build-release]\nrun = \"./build.sh\"\n")
+	s.write(".gitignore", "dist\n")
+	s.git("add", "build.sh", "mise.toml", ".gitignore")
+	s.git("commit", "-q", "-m", "build the files of a release")
+	s.write("dist", "old\n")
+	s.endCI("success")
+
+	release := func(state string, fails bool, want string, did ...string) {
+		t.Helper()
+		s.release(state, fails, want)
+		s.did(did...)
+
+		if left, err := os.ReadDir(temp); err != nil || len(left) > 0 {
+			t.Errorf("%s: jig release left %v (%v), want nothing", state, left, err)
+		}
+
+		if trees := s.git("worktree", "list"); strings.Count(trees, "\n") != 1 {
+			t.Errorf("%s: jig release left a worktree:\n%s", state, trees)
+		}
+	}
+	tags := s.tags()
+
+	s.setGitHub("end build", "now")
+	release("someone ends the build", true, "someone ended the command", "push refs/heads/main", "gh runs", "build v0.5.0")
+
+	if got := s.tags(); got != tags {
+		t.Errorf("the tags are %s after someone ended the build, want %s", got, tags)
+	}
+
+	s.setGitHub("broken build", "the archive has no license\n")
+	release("the build fails", true, "the archive has no license\n", "gh runs", "build v0.5.0")
+
+	s.setGitHub("broken build", "")
+	s.git("commit", "-q", "--allow-empty", "-m", "fix the build")
+	s.endCI("success")
+	s.setGitHub("down", "HTTP 502: Server Error\n")
+	release("gh fails", true, "HTTP 502", "push refs/heads/main", "gh runs", "build v0.5.0", "push refs/tags/v0.5.0",
+		"gh release create shop_amd64 shop_arm64")
+
+	s.setGitHub("down", "")
+	s.setGitHub("releases.json", `[{"tag_name": "v0.5.0", "draft": true, "url": "https://api.github.com/repos/ada/shop/releases/7", `+
+		`"html_url": "https://github.com/ada/shop/releases/tag/untagged-7"}]`)
+	release("someone ended gh while it uploaded", true, "gh api --method DELETE https://api.github.com/repos/ada/shop/releases/7,")
+
+	s.setGitHub("releases.json", "")
+	s.git("tag", "-d", "v0.5.0") // as in a clone that did not push it
+	release("the tag is out", false, "jig: v0.5.0 is out with 2 files, and try-release passed. ", "build v0.5.0",
+		"gh release create shop_amd64 shop_arm64", "try v0.5.0")
+	release("the release is out", false, "jig: v0.5.0 is out, and try-release passed. ", "try v0.5.0")
 }
 
 // TestReleaseGoesOn stops one release at each step, and puts right each time what stopped it.
@@ -220,6 +286,8 @@ func (s shop) release(state string, fails bool, want string) {
 		out = strings.ReplaceAll(out, from, to)
 	}
 
+	out = regexp.MustCompile(`(build\.sh v0\.5\.0) .*`).ReplaceAllString(out, "$1 /tmp/jig-release-1/files") // mise cuts it
+
 	capture.Text(s.T, state, "$ go tool jig release v0.5.0 notes.md\n"+regexp.MustCompile(`\b[0-9a-f]{40}\b`).ReplaceAllString(out, "1f0c5e7"))
 }
 
@@ -280,6 +348,11 @@ func fakeGitHub(args []string) {
 		}
 
 		fmt.Print(list)
+
+		// The build of a test ends jig by this.
+		if err := os.WriteFile(filepath.Join(dir, "jig"), []byte(strconv.Itoa(os.Getppid())), 0o600); err != nil {
+			fail(err.Error())
+		}
 	case strings.HasPrefix(call, "api repos/{owner}/{repo}/actions/runs?"):
 		does("gh runs")
 
@@ -296,7 +369,15 @@ func fakeGitHub(args []string) {
 
 		fmt.Print(runs)
 	case strings.HasPrefix(call, "release create v0.5.0 --verify-tag "):
-		does("gh release create")
+		what := "gh release create"
+
+		for _, arg := range args {
+			if _, err := os.Stat(arg); err == nil {
+				what += " " + filepath.Base(arg)
+			}
+		}
+
+		does(what)
 
 		if why := read("down"); why != "" {
 			fail(why)

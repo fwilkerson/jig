@@ -9,12 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -25,12 +25,17 @@ import (
 	"github.com/fwilkerson/jig/internal/setup"
 )
 
+// BuildTask is the mise task with which a project builds the files of a release. It gets the version and the path of an
+// empty folder as its arguments. What it leaves in that folder goes on the release.
+const BuildTask = "build-release"
+
 // TryTask is the mise task with which a project tries a release. It gets the version as its argument, and fails if the
 // release does not work.
 const TryTask = "try-release"
 
 // Run releases HEAD of main as version, with the notes in the file notesPath. The steps are: push main, wait for CI,
-// push an annotated tag, create the release on GitHub, and run the task [TryTask].
+// run the task [BuildTask] in a clean checkout of a new annotated tag, push that tag, create the release on GitHub with
+// the files that the task built, and run the task [TryTask]. A project may lack either task.
 //
 // Run keeps no state. It looks at what is on the remote and on GitHub, and does what is missing, so a second run goes
 // on where one stopped. It checks all that it can before its first step.
@@ -74,7 +79,22 @@ func Run(ctx context.Context, version, notesPath string, out io.Writer, style se
 		if !ran {
 			said = append(said, "There was no CI to wait for, since no workflow on GitHub runs for this commit")
 		}
+	}
 
+	if r.hasBuild && r.url == "" {
+		defer r.deleteBuild(ctx)
+
+		if err := r.step(ctx, BuildTask, r.build); err != nil {
+			return err
+		}
+
+		said[0] += fmt.Sprintf(" with %d file", len(r.files))
+		if len(r.files) > 1 {
+			said[0] += "s"
+		}
+	}
+
+	if !r.tagPushed {
 		if err := r.step(ctx, "push tag", r.pushTag); err != nil {
 			return err
 		}
@@ -123,12 +143,99 @@ type release struct {
 
 	mainPushed bool
 	tagged     bool // there is a tag in this clone
+	tagIsNew   bool // this run created it
 	tagPushed  bool
 	url        string // of the release on GitHub, or empty if there is none
+	hasBuild   bool
 	hasTry     bool
+
+	buildDir string   // holds all that the build needs, or is empty if there was none
+	files    []string // the paths of what goes on the release
 
 	out   io.Writer
 	style setup.Style
+}
+
+// build tags the commit, and builds the files of the release from the tag. If that fails, it deletes a tag that this
+// run has created, so that the tag can go on a commit that fixes the cause.
+func (r *release) build(ctx context.Context) (string, error) {
+	if out, err := r.createTag(ctx); err != nil {
+		return out, err
+	}
+
+	out, err := r.buildFiles(ctx)
+	if err == nil {
+		return "", nil
+	}
+
+	if r.tagPushed {
+		return out, fmt.Errorf("%w. The tag %s is out, so no commit can change what it builds. If the cause is "+
+			"outside of the project, put that right, and run the same command again. Otherwise fix it in the next "+
+			"version",
+			err, r.version)
+	}
+
+	if r.tagIsNew {
+		// Someone may have ended the command, and the tag has to go all the same.
+		_, _ = r.git(context.WithoutCancel(ctx), "tag", "-d", r.version)
+	}
+
+	return out, fmt.Errorf("%w. %s is not out, so put that right, with a commit if it takes one. %s",
+		err, r.version, again)
+}
+
+// buildFiles runs [BuildTask] in a clean checkout of the tag, and sets files to what it built. It returns what the task
+// printed.
+func (r *release) buildFiles(ctx context.Context) (string, error) {
+	if r.tagPushed {
+		// Go takes the version of a program from the tag, which another clone may have pushed.
+		tag := "refs/tags/" + r.version
+		if _, err := r.git(ctx, "fetch", "--quiet", "--no-tags", remote, tag+":"+tag); err != nil {
+			return "", err
+		}
+	}
+
+	// git and mise know a folder by its path without links, and the usual one for temporary files is behind a link.
+	temp, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		return "", err
+	}
+
+	if r.buildDir, err = os.MkdirTemp(temp, "jig-release-"); err != nil {
+		return "", err
+	}
+
+	folder := filepath.Join(r.buildDir, "files")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		return "", err
+	}
+
+	// mise run --at makes such a checkout too, but leaves it behind when the terminal closes or a SIGTERM reaches mise.
+	// A hook may write files, for which Go would call the checkout dirty.
+	if _, err := r.git(ctx, "-c", "core.hooksPath="+os.DevNull, "worktree", "add", "--quiet", "--detach",
+		r.checkout(), r.commit); err != nil {
+		return "", err
+	}
+
+	cmd := r.command(ctx, "mise", "run", BuildTask, r.version, folder)
+	cmd.Dir = r.checkout()
+
+	// mise may ask whether to trust the config in a new place. This one is of the commit that the developer releases.
+	trusted := r.checkout()
+	if others := os.Getenv("MISE_TRUSTED_CONFIG_PATHS"); others != "" {
+		trusted += string(filepath.ListSeparator) + others
+	}
+
+	cmd.Env = append(cmd.Environ(), "MISE_TRUSTED_CONFIG_PATHS="+trusted)
+
+	out, err := combined(cmd)
+	if err != nil {
+		return out, fmt.Errorf("the task %s failed, as shown above", BuildTask)
+	}
+
+	r.files, err = filesToUpload(folder)
+
+	return out, err
 }
 
 // checkVersion checks that the version fits the module path in go.mod, and is not below the last one on the remote.
@@ -160,15 +267,8 @@ func (r *release) checkVersion(refs map[string]string) error {
 	return nil
 }
 
-// combined runs a command in the root, and returns all that it prints.
-func (r *release) combined(ctx context.Context, name string, args ...string) (string, error) {
-	out, err := r.command(ctx, name, args...).CombinedOutput()
-	if errors.Is(err, exec.ErrWaitDelay) {
-		err = nil // the command passed, and left a process behind that holds its output open
-	}
-
-	return string(out), err
-}
+// checkout returns the folder of the clean checkout in which the build runs.
+func (r *release) checkout() string { return filepath.Join(r.buildDir, "checkout") }
 
 func (r *release) command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, name, args...)
@@ -182,6 +282,52 @@ func (r *release) command(ctx context.Context, name string, args ...string) *exe
 	}
 
 	return cmd
+}
+
+// createTag tags the commit with the notes, unless the tag is there.
+func (r *release) createTag(ctx context.Context) (string, error) {
+	if r.tagged {
+		return "", nil
+	}
+
+	// By itself, git takes out each line that starts with #, such as a Markdown heading. The config says whether it
+	// signs the tag, for which -F has to be there without -a.
+	cmd := r.command(ctx, "git", "tag", "--cleanup=verbatim", "-F", "-", r.version, r.commit)
+	cmd.Stdin = strings.NewReader(r.notes)
+
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return string(out), errors.New("git did not create the tag, as it says above. Put that right. " + again)
+	}
+
+	r.tagged, r.tagIsNew = true, true
+
+	return "", nil
+}
+
+// deleteBuild deletes the folder of the build and its checkout, also after someone ended the command.
+func (r *release) deleteBuild(ctx context.Context) {
+	if r.buildDir == "" {
+		return
+	}
+
+	// The build may leave a folder that is read-only, such as a module cache of Go.
+	_ = filepath.WalkDir(r.buildDir, func(path string, entry fs.DirEntry, _ error) error {
+		if entry != nil && entry.IsDir() {
+			_ = os.Chmod(path, 0o700)
+		}
+
+		return nil
+	})
+
+	err := os.RemoveAll(r.buildDir)
+
+	// Without the folder, this takes the checkout out of the list of git worktree. It fails if the checkout never got
+	// there.
+	_, _ = r.git(context.WithoutCancel(ctx), "worktree", "remove", "--force", "--force", r.checkout())
+
+	if err != nil {
+		r.printf("jig: a folder of the build is left. Delete it yourself: %v\n", err)
+	}
 }
 
 // findRelease looks for the release on GitHub, and sets url if it is there. It fails if the release is a draft or has
@@ -198,10 +344,11 @@ func (r *release) findRelease(ctx context.Context) error {
 	}
 
 	var releases []struct {
-		Tag   string `json:"tag_name"`
-		URL   string `json:"html_url"`
-		Body  string
-		Draft bool
+		Tag    string `json:"tag_name"`
+		URL    string `json:"html_url"`
+		APIURL string `json:"url"`
+		Body   string
+		Draft  bool
 	}
 	if err := json.Unmarshal([]byte(out), &releases); err != nil {
 		return fmt.Errorf("gh api: %w", err)
@@ -211,6 +358,10 @@ func (r *release) findRelease(ctx context.Context) error {
 		switch {
 		case found.Tag != r.version:
 			continue
+		case found.Draft && r.hasBuild:
+			// gh release delete would take a release that is out before a draft of the same version.
+			return fmt.Errorf("GitHub has a draft of %s, which may lack files: %s. Delete it with gh api "+
+				"--method DELETE %s, and run the same command again", r.version, found.URL, found.APIURL)
 		case found.Draft:
 			return fmt.Errorf("GitHub has a draft of %s. Publish or delete it first: %s", r.version, found.URL)
 		case !sameNotes(found.Body, r.notes):
@@ -264,6 +415,10 @@ func (r *release) findTag(ctx context.Context, refs map[string]string) error {
 
 	advice := fmt.Sprintf("It stays there, so choose the next version for what came since. If GitHub has no release "+
 		"%s yet, run gh release create %[1]s --verify-tag --notes-file %s", r.version, r.notesPath)
+	if r.hasBuild {
+		advice += " <files>, with the files that " + BuildTask + " builds in a checkout of the tag"
+	}
+
 	if !pushed {
 		advice = fmt.Sprintf("It was never pushed. If nobody needs it, run git tag -d %s, and this command again",
 			r.version)
@@ -296,10 +451,11 @@ func (r *release) output(ctx context.Context, name string, args ...string) (stri
 
 func (r *release) printf(format string, args ...any) { _, _ = fmt.Fprintf(r.out, format, args...) }
 
-// publish creates the release on GitHub, for the tag that is there.
+// publish creates the release on GitHub, for the tag that is there. gh shows it to nobody until it has all files.
 func (r *release) publish(ctx context.Context) (string, error) {
-	cmd := r.command(ctx, "gh", "release", "create", r.version, "--verify-tag", "--title", r.version,
-		"--notes-file", "-")
+	args := []string{"release", "create", r.version, "--verify-tag", "--title", r.version, "--notes-file", "-"}
+
+	cmd := r.command(ctx, "gh", append(args, r.files...)...)
 	cmd.Stdin = strings.NewReader(r.notes)
 
 	out, err := output(cmd)
@@ -314,7 +470,7 @@ func (r *release) publish(ctx context.Context) (string, error) {
 
 func (r *release) pushMain(ctx context.Context) (string, error) {
 	// The tag has to wait for CI, whatever push.followTags says.
-	out, err := r.combined(ctx, "git", "push", "--no-follow-tags", remote, "refs/heads/"+branch)
+	out, err := combined(r.command(ctx, "git", "push", "--no-follow-tags", remote, "refs/heads/"+branch))
 	if err != nil {
 		return out, errors.New("git did not push main, as it says above. Put that right. " + again)
 	}
@@ -322,26 +478,19 @@ func (r *release) pushMain(ctx context.Context) (string, error) {
 	return "", nil
 }
 
-// pushTag tags the commit with the notes, and pushes the tag. If the push fails, it deletes a tag that it has just
-// created, so that the tag can go on a commit that fixes the cause.
+// pushTag tags the commit, and pushes the tag. If the push fails, it deletes a tag that this run has created, so that
+// the tag can go on a commit that fixes the cause.
 func (r *release) pushTag(ctx context.Context) (string, error) {
-	if !r.tagged {
-		// By itself, git takes out each line that starts with #, such as a Markdown heading. The config says whether it
-		// signs the tag, for which -F has to be there without -a.
-		cmd := r.command(ctx, "git", "tag", "--cleanup=verbatim", "-F", "-", r.version, r.commit)
-		cmd.Stdin = strings.NewReader(r.notes)
-
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return string(out), errors.New("git did not create the tag, as it says above. Put that right. " + again)
-		}
+	if out, err := r.createTag(ctx); err != nil {
+		return out, err
 	}
 
-	out, err := r.combined(ctx, "git", "push", "--no-follow-tags", remote, "refs/tags/"+r.version)
+	out, err := combined(r.command(ctx, "git", "push", "--no-follow-tags", remote, "refs/tags/"+r.version))
 	if err == nil {
 		return "", nil
 	}
 
-	if !r.tagged {
+	if r.tagIsNew {
 		// Someone may have ended the command, and the tag has to go all the same.
 		ctx := context.WithoutCancel(ctx)
 		// The tag may be out if just the answer of the remote got lost. Where this cannot tell, the tag stays.
@@ -399,7 +548,7 @@ func (r *release) step(ctx context.Context, name string, do func(context.Context
 }
 
 func (r *release) try(ctx context.Context) (string, error) {
-	out, err := r.combined(ctx, "mise", "run", TryTask, r.version)
+	out, err := combined(r.command(ctx, "mise", "run", TryTask, r.version))
 	if err != nil {
 		return out, fmt.Errorf("%s is out at %s, and does not work, as shown above. It needs a next version "+
 			"with a fix. If only the try was at fault, run the same command again, or after a commit, mise run %s %s",
@@ -436,6 +585,59 @@ func (r *release) workflows(ctx context.Context) (workflows, error) {
 	}
 
 	return wanted, nil
+}
+
+// combined runs cmd, and returns all that it prints.
+func combined(cmd *exec.Cmd) (string, error) {
+	out, err := cmd.CombinedOutput()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // the command passed, and left a process behind that holds its output open
+	}
+
+	return string(out), err
+}
+
+// filesToUpload returns the path of each file in the folder that [BuildTask] filled. It fails on what gh or GitHub
+// would refuse only once the tag is out.
+func filesToUpload(folder string) ([]string, error) {
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("the task %s left no file in the folder that it gets as its second argument", BuildTask)
+	}
+
+	var files []string
+
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err != nil {
+			return nil, err
+		}
+
+		why := ""
+
+		switch {
+		case info.IsDir():
+			why = "is a folder. A release takes only files, such as an archive of it"
+		case !info.Mode().IsRegular():
+			why = "is a link or no file at all. A release takes only files"
+		case info.Size() == 0:
+			why = "is empty. GitHub takes no empty file"
+		case strings.ContainsAny(info.Name(), `#*?[\`):
+			why = "has a name that gh misreads. Use none of # * ? [ \\ in it"
+		}
+
+		if why != "" {
+			return nil, fmt.Errorf("the task %s left %s, which %s", BuildTask, info.Name(), why)
+		}
+
+		files = append(files, filepath.Join(folder, info.Name()))
+	}
+
+	return files, nil
 }
 
 // gitHubRepo returns the owner and name of the repository on github.com that the URL of a remote names. It returns
@@ -553,14 +755,6 @@ func prepare(ctx context.Context, version, notesPath string) (*release, error) {
 		return nil, err
 	}
 
-	if err := r.findTag(ctx, refs); err != nil {
-		return nil, err
-	}
-
-	if err := r.findRelease(ctx); err != nil {
-		return nil, err
-	}
-
 	var tasks []struct{ Name string }
 
 	out, err := r.output(ctx, "mise", "tasks", "ls", "--hidden", "--json")
@@ -568,9 +762,20 @@ func prepare(ctx context.Context, version, notesPath string) (*release, error) {
 		err = json.Unmarshal([]byte(out), &tasks)
 	}
 
-	r.hasTry = slices.ContainsFunc(tasks, func(t struct{ Name string }) bool { return t.Name == TryTask })
+	if err != nil {
+		return nil, err
+	}
 
-	return r, err
+	for _, task := range tasks {
+		r.hasBuild = r.hasBuild || task.Name == BuildTask
+		r.hasTry = r.hasTry || task.Name == TryTask
+	}
+
+	if err := r.findTag(ctx, refs); err != nil {
+		return nil, err
+	}
+
+	return r, r.findRelease(ctx)
 }
 
 // sameNotes compares notes without their line ends, which a web page may change, and the space around them.
