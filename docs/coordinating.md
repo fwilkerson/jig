@@ -16,6 +16,8 @@ delete one that the code now holds or that no longer matters. This is no log, an
   change to the text of `/legible`. (2026-12-28)
 - **Their time is scarce.** Settle what you can, and bring them results, surprises and questions of taste. Judging a
   batch of functions takes them long, so ask for no more of those. (2026-12-28)
+- **They read code in GoLand**, and look at git and databases there too, for as long as their subscription runs.
+  (2026-12-28)
 - **Challenge them, and expect the same.** Much of this is subjective, and they do not mind a debate. (2026-12-27)
 
 ## Learned by coordinators
