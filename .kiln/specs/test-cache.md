@@ -1,0 +1,55 @@
+# test-cache: tests that passed once do not run again
+
+`jig check` runs `go test ./...` as it finds it, so Go rarely takes a result from its cache. A pass in one checkout
+counts for nothing in another, and a session, a commit hook, a terminal and a gate each have variables of their own.
+The developer wants this fixed in jig, since it slows down all their Go projects.
+
+## Goals
+
+- Tests that passed do not run again for the same content, wherever the check runs on that machine.
+- The tests can be run alone in the same way as the check runs them, for one package too, so that an agent's own run
+  counts for the check.
+- A project whose tests need a variable can name it, and someone whose test fails without it learns that from the
+  output.
+- The report says what takes the time of a check once all is cached. That was 4.3 seconds on kiln, of which
+  golangci-lint took 0.4 to 0.9, and the sorter and rumdl 0.1 each. Mend what is needless and simple to mend.
+
+## Acceptance tests
+
+### 1. The same content elsewhere
+
+- **Given**: two worktrees with the same content, and a check that passed in the first.
+- **When**: the check runs in the second, with another `TMPDIR` and a variable that the first did not have.
+- **Then**: no package runs its tests again.
+
+### 2. The tests alone
+
+- **Given**: a package whose tests an agent ran alone, in the way that jig offers.
+- **When**: the check runs.
+- **Then**: it does not run that package's tests again.
+
+### 3. A test that needs a variable
+
+- **Given**: a project with a test that fails without a variable of its own, which is set where the check runs.
+- **When**: the check runs, first as it is, and then with the variable named as the output says.
+- **Then**: the first run fails and says that tests see only some variables, and how to name another. The second passes.
+
+### 4. A test that fails
+
+- **Given**: a project with a test that fails, or that no longer compiles.
+- **When**: the check runs.
+- **Then**: it fails and shows the test's output, as today.
+
+## Constraints
+
+- **Go runs a test again** when the path of its checkout is new, unless it is built with `-trimpath`. It does so too
+  when a variable that the test read has changed, or a file of the module that it opened, by path and time. On kiln with
+  `-trimpath` alone, a second folder ran none of 8 packages again, and with other variables 7 of 8.
+- **kiln has a way that works**, to learn from: the task `test` in its `mise.toml`, and `TestPassedTestsAreNotRunAgain`
+  in `internal/checks`. Its tests see only `HOME`, a `PATH` of Go, mise and the system, `GOPATH`, `GOMODCACHE`,
+  `GOCACHE` and `MISE_DATA_DIR`. In jig this is Go code, and not shell.
+- **Files that a test opens stay with each project.** The README says that embedding them makes a pass count elsewhere.
+- **A project with no setting of its own keeps working** after the upgrade, unless its tests read another variable.
+- `kiln` and `odh` are other repositories. Read them, and change nothing there.
+- Do not push and do not tag. The report has what the notes of the next release have to say.
+- Ask before you change anything else, and file what else you find wrong with `/kiln:bug`.
