@@ -18,7 +18,8 @@ const (
 	// golandProfile is where GoLand keeps which of its inspections are on in one project.
 	golandProfile = ".idea/inspectionProfiles/Project_Default.xml"
 
-	// golandProfileChoice is where GoLand keeps that a project uses another profile than golandProfile.
+	// golandProfileChoice is where GoLand keeps which inspection profile a project uses. Without it, that is
+	// golandProfile.
 	golandProfileChoice = ".idea/inspectionProfiles/profiles_settings.xml"
 
 	// golandJigConfig is how GoLand names jig's config.
@@ -29,8 +30,9 @@ var (
 	// golandLinter matches the settings that say how golangci-lint runs. The group is what they hold.
 	golandLinter = regexp.MustCompile(`(?s)<component name="GoLinterSettings"\s*(?:/>|>(.*?)</component>)`)
 
-	// golandReplaced matches each setting that golandWithJig sets.
-	golandReplaced = regexp.MustCompile(
+	// golandJigOptions matches the options that jig sets itself: which config golangci-lint uses, and whether only
+	// fast linters run.
+	golandJigOptions = regexp.MustCompile(
 		`\s*<option name="(?:customConfigFile|fastOnly|useCustomConfigFile)"(?: value="[^"]*")?\s*/>`)
 )
 
@@ -121,7 +123,8 @@ func (p project) usesOtherGoLandProfile() bool {
 		p.mentions(golandProfileChoice, name) && !p.mentions(golandProfileChoice, name+` value="Project Default"`)
 }
 
-// golandSaysWhetherToLint reports whether text, the content of golandProfile, has golangci-lint on or off.
+// golandSaysWhetherToLint reports whether text, the content of golandProfile, says anything of golangci-lint, be it
+// that it is on or that it is off.
 func golandSaysWhetherToLint(text string) (bool, error) {
 	var file struct {
 		XMLName     xml.Name `xml:"component"`
@@ -186,7 +189,7 @@ func golandWithJig(text string) string {
 		before, after = text[:found[0]], text[found[1]:]
 
 		if found[2] >= 0 {
-			kept = strings.TrimSpace(golandReplaced.ReplaceAllString(text[found[2]:found[3]], ""))
+			kept = strings.TrimSpace(golandJigOptions.ReplaceAllString(text[found[2]:found[3]], ""))
 		}
 	}
 
