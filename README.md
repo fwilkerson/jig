@@ -175,11 +175,19 @@ directory of a package:
 
 A look runs a model: with Claude Opus 5.6, it cost $0.11 for a change of 30 lines and $0.26 for a package of 2,000. So
 `jig check` does not run it. To have each session run it on its own work, put this in the `CLAUDE.md` of your project,
-as [jig's own](CLAUDE.md) does. `jig init` does not change that file:
+which `jig init` does not change:
 
 ```markdown
 When you changed Go code outside of tests, commit, and run the skill `legible` once with the range of your work, such as
 `main...HEAD`. List in your report each thing that it raised, and whether you fixed it or why not.
+```
+
+Where [kiln](https://github.com/fwilkerson/kiln) starts your sessions, leave that out, and name the skill in
+`.kiln/kiln.json` instead, as [jig does](.kiln/kiln.json). kiln then asks for each review in turn, so put `/legible`
+before one that should see its fixes:
+
+```json
+"review": ["/legible", "/code-review medium"]
 ```
 
 If your project has a skill or a command `legible` of its own, `jig init` leaves that alone and says so. It also says

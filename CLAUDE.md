@@ -16,7 +16,3 @@ The gate itself never fails for its time. A test or a check has to be worth its 
 
 Run tests with `go tool jig test`, which takes what `go test` takes. The gate then does not run what passed again. A
 test keeps its state to itself, so that it can run alone and beside others.
-
-When you changed Go code outside of tests, commit, and run the skill `legible` once with the range of your work, such as
-`main...HEAD`. Do so before `/code-review`, so that this one sees your fixes. List in your report each thing that it
-raised, and whether you fixed it or why not.
