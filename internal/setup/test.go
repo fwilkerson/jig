@@ -31,11 +31,12 @@ func Test(args []string, out, stderr io.Writer, style Style) error {
 		return p.report([]check{testCheck}, stderr, style)
 	}
 
-	var printed bytes.Buffer
+	// Both may be written at the same time, so each needs a buffer of its own.
+	var printed, errPrinted bytes.Buffer
 
 	p.out = io.MultiWriter(out, &printed)
 
-	passes, env, err := p.test("", args, stderr)
+	passes, env, err := p.test("", args, io.MultiWriter(stderr, &errPrinted))
 	if err != nil || passes {
 		return err
 	}
@@ -45,7 +46,7 @@ func Test(args []string, out, stderr io.Writer, style Style) error {
 		return err
 	}
 
-	if advice := testAdvice(printed.String(), mod.Module.Path, os.Environ(), env); advice != "" {
+	if advice := testAdvice(printed.String()+errPrinted.String(), mod.Module.Path, os.Environ(), env); advice != "" {
 		_, _ = fmt.Fprintf(stderr, "\n%s\n", advice)
 	}
 
@@ -223,6 +224,7 @@ func readJSON(v any, cmd *exec.Cmd) error {
 // the output of go test, shows no sign of that. The signs are:
 //
 //   - the name of a variable that is in shell, and not in seen, the variables of the tests
+//   - a command that is not on PATH, which differs from that of the shell
 //   - a missing file whose path starts with that of the module, as one from runtime.Caller does under -trimpath
 func testAdvice(printed, module string, shell, seen []string) string {
 	// With -json, or in a quoted string, a name can follow an escaped tab or newline.
@@ -253,6 +255,11 @@ func testAdvice(printed, module string, shell, seen []string) string {
 		slices.Sort(hidden)
 		advice = append(advice, fmt.Sprintf("jig: tests do not see %s of your shell. Set what they need under "+
 			"[env] in mise.toml.", strings.Join(hidden, ", ")))
+	}
+
+	if strings.Contains(printed, exec.ErrNotFound.Error()) {
+		advice = append(advice, "jig: tests do not see the PATH of your shell. Name the command's tool under [tools] "+
+			"in mise.toml, or its directory in _.path under [env].")
 	}
 
 	missing := regexp.MustCompile(`(?m)(^|[\s"'(])` + regexp.QuoteMeta(module) + `/[^\n:]*: no such file or directory`)

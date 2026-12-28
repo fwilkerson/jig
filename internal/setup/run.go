@@ -373,6 +373,10 @@ func (p project) runShown(cmd *exec.Cmd) bool {
 	}
 
 	err := cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		return true // the command exited with 0, and only a process that it left behind goes on
+	}
+
 	if _, ran := errors.AsType[*exec.ExitError](err); err != nil && !ran {
 		p.printf("%v\n", err)
 	}

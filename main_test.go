@@ -493,6 +493,11 @@ func TestTestSeesWhatMiseSets(t *testing.T) {
 
 	capture.Text(t, "a test that needs a variable of the shell", "$ go tool jig test\n"+withoutTimes(out))
 
+	// go says this on stderr, and no test runs.
+	if out, err := r.jig("test", "./SHOP_DB"); err == nil || !strings.Contains(out, "mise.toml") {
+		t.Errorf("jig test ./SHOP_DB = %v, want a failure that says where to set the variable:\n%s", err, out)
+	}
+
 	r.write("mise.toml", "[env]\nSHOP_DB = \"{{env.SHOP_DB}}\"\n")
 	r.env = append(r.env, "MISE_TRUSTED_CONFIG_PATHS=/") // mise asks for trust in a config with variables
 
