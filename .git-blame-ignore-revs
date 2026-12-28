@@ -1,0 +1,5 @@
+# Commits that only moved code. GitHub's blame passes over them. To have git do so too, run this once in a clone:
+# git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: sort jig's files in the new order
+676580d9c3b67a8bcde18ad35b10ae1aa12d6923
