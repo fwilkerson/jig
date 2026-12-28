@@ -163,18 +163,41 @@ func TestCommit(t *testing.T) {
 		t.Parallel()
 
 		r := shop.copy(t)
+		r.write("README.md", "# Staged\n")
+		r.git("add", "README.md")
+		r.write("README.md", "# Changed\n")
+		r.write("main.go", "package main\n\nfunc main() { println(Checkout() + 1) }\n")
+
+		const others = "MM README.md\n M main.go\n"
+
 		r.write("cart.go", unfixed+"\nfunc Most() int { return 9 }\n")
 
-		out, err := r.command("git", "commit", "-m", "most", "cart.go").CombinedOutput()
-		if err == nil {
-			t.Error("git commit made a commit, want none")
+		// git refuses the empty message only after the hook.
+		if out, err := r.command("git", "commit", "-m", "", "cart.go").CombinedOutput(); err == nil {
+			t.Errorf("git commit made a commit without a message, want none:\n%s", out)
 		}
 
-		capture.Text(t, "a commit of a file by name that jig has to fix", string(out))
+		if staged := r.git("diff", "--cached", "--name-only"); staged != "README.md\n" {
+			t.Errorf("a commit that failed after the fix left %q staged, want README.md alone", staged)
+		}
+
+		r.write("cart.go", unfixed+"\nfunc Most() int { return 9 }\n")
 		r.git("commit", "-m", "most", "cart.go")
 
-		if status := r.git("status", "--short"); status != "" {
-			t.Errorf("git status shows %q after the second commit, want nothing", status)
+		if got, want := r.git("show", "HEAD:cart.go"), r.read("cart.go"); got != want || !strings.HasPrefix(got, fixed[:40]) {
+			t.Errorf("the commit holds\n%s\nwant the fixed file\n%s", got, want)
+		}
+
+		if status := r.git("status", "--short"); status != others {
+			t.Errorf("git status shows %q after the commit, want %q as before", status, others)
+		}
+
+		if got := r.git("show", ":README.md"); got != "# Staged\n" {
+			t.Errorf("the index holds %q for README.md, want what was staged", got)
+		}
+
+		if names := r.git("show", "--format=", "--name-only", "HEAD"); names != "cart.go\n" {
+			t.Errorf("the commit holds %q, want cart.go alone", names)
 		}
 	})
 
@@ -535,10 +558,16 @@ func TestUsage(t *testing.T) {
 }
 
 const (
-	// unfixed is out of order, and has no blank line after its block.
-	unfixed = "package main\n\nfunc total(items []int) int {\n\tsum := 0\n\tfor _, i := range items {\n\t\tsum += i\n\t}\n" +
+	// unfixed is out of order, has a line of 121 columns in a comment, and has no blank line after its block.
+	unfixed = "package main\n\n" +
+		"// total says how much the whole cart costs, and it leaves out the tax and the postage, since both depend on the address.\n" +
+		"// The next line of the same paragraph is short.\n" +
+		"func total(items []int) int {\n\tsum := 0\n\tfor _, i := range items {\n\t\tsum += i\n\t}\n" +
 		"\treturn sum\n}\n\nfunc Checkout() int { return total(nil) }\n"
-	fixed = "package main\n\nfunc Checkout() int { return total(nil) }\n\nfunc total(items []int) int {\n\tsum := 0\n" +
+	fixed = "package main\n\nfunc Checkout() int { return total(nil) }\n\n" +
+		"// total says how much the whole cart costs, and it leaves out the tax and the postage, since both depend on the\n" +
+		"// address. The next line of the same paragraph is short.\n" +
+		"func total(items []int) int {\n\tsum := 0\n" +
 		"\tfor _, i := range items {\n\t\tsum += i\n\t}\n\n\treturn sum\n}\n"
 )
 

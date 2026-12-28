@@ -68,6 +68,9 @@
 //
 // # Commit hook
 //
+// The hook fixes the files of the commit, as jig fix does, and adds the fixes to it. That holds for git commit with the
+// names of files too. It stops the commit at what jig cannot fix.
+//
 // The hook prints nothing for a commit that passes. For one that it stops, it prints what the job that failed printed.
 // To have lefthook print more, set output or colors in lefthook.yml, and run go tool jig init. That takes the setting
 // out of jig's own file, which would override yours.
@@ -106,6 +109,20 @@
 //
 // Under -trimpath, runtime.Caller gives a path that starts with the module's, and not with the checkout's. So find a
 // file from the working directory, which is that of the test's package.
+//
+// # Long comments
+//
+// jig fix and the hook fill a paragraph of a // comment anew where one of its lines is over 120 columns. A paragraph
+// without such a line stays as it was written. A list keeps its form, and go doc shows the same text.
+//
+// These stay as they are, and golangci-lint then finds the long line:
+//
+//   - a comment behind code, and one between /* and */
+//   - an example of code, a directive, a heading, a table, and C code for cgo
+//   - a paragraph with a word that is too long for a line, such as a URL
+//   - a paragraph right above a line that spaces indent, unless both belong to one list
+//
+// In a test file, a line may be long, and jig wraps no comment.
 //
 // # Order of declarations
 //

@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/fwilkerson/jig/internal/order"
+	"github.com/fwilkerson/jig/internal/wrap"
 )
 
 // ErrFound says that a check found something, which it has printed.
@@ -148,7 +149,7 @@ func (p project) fix(s selection) error {
 	before := p.read(s.goFiles)
 
 	for range 5 {
-		if err := p.sort(s.goFiles); err != nil {
+		if err := p.sortAndWrap(s.goFiles); err != nil {
 			return err
 		}
 
@@ -395,15 +396,22 @@ func (p project) runShown(cmd *exec.Cmd) bool {
 	return err == nil
 }
 
-// sort puts each file in order.
-func (p project) sort(names []string) error {
+// sortAndWrap puts each file in order, and wraps its long comments. It wraps none in a test file, where jig's config
+// allows a long line, and where a comment can hold the output that go test compares an example with.
+func (p project) sortAndWrap(names []string) error {
 	for name, src := range p.read(names) {
-		sorted, _, err := order.Sort(name, []byte(src))
+		fixed, _, err := order.Sort(name, []byte(src))
 		if err != nil {
 			return err
 		}
 
-		if err := p.write(map[string]string{name: string(sorted)}); err != nil {
+		if !strings.HasSuffix(name, "_test.go") {
+			if fixed, err = wrap.Comments(fixed); err != nil {
+				return err
+			}
+		}
+
+		if err := p.write(map[string]string{name: string(fixed)}); err != nil {
 			return err
 		}
 	}

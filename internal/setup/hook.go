@@ -10,8 +10,8 @@ import (
 	"strings"
 )
 
-// Hook fixes the staged files, adds the fixes to the commit, and stops the commit at what no tool can fix. git runs it
-// through lefthook before each commit.
+// Hook fixes the staged files, adds the fixes to the commit and to the index, and stops the commit at what no tool can
+// fix. git runs it through lefthook before each commit.
 //
 // lefthook puts away the changes that are not staged while a hook runs, and puts them back by line number. So Hook
 // stops the commit, and leaves each file as it was, where it would have to fix a file that is only partly staged.
@@ -77,14 +77,7 @@ func Hook(out io.Writer) error {
 	}
 
 	if len(changed) > 0 {
-		// For git commit with the names of files, git makes an index that it throws away, so the fixes would be in the
-		// commit, and the index would still hold the files without them.
-		if strings.HasPrefix(filepath.Base(os.Getenv("GIT_INDEX_FILE")), "next-index-") {
-			p.printf("jig fixed %s. Run the same git commit again.\n", strings.Join(changed, ", "))
-			return ErrFound
-		}
-
-		if _, err := p.output("git", append([]string{"add", "--"}, changed...)...); err != nil {
+		if err := p.stage(changed); err != nil {
 			return err
 		}
 	}
@@ -100,6 +93,34 @@ func Hook(out io.Writer) error {
 	}
 
 	return nil
+}
+
+// stage adds files to the commit that git is making, and to the index that git keeps after it.
+func (p project) stage(files []string) error {
+	add := append([]string{"add", "--"}, files...)
+	if _, err := p.output("git", add...); err != nil {
+		return err
+	}
+
+	// For git commit with the names of files, the hook sees an index for this commit alone. The one that git keeps
+	// waits in index.lock beside it. git puts that in place after the commit, or deletes it if there is none.
+	index := os.Getenv("GIT_INDEX_FILE")
+	if !strings.HasPrefix(filepath.Base(index), "next-index-") {
+		return nil
+	}
+
+	kept := p.path(filepath.Join(filepath.Dir(index), "index.lock"))
+	// Someone who set GIT_INDEX_FILE has it elsewhere, and git add would leave a new index.lock that blocks git.
+	if _, err := os.Stat(kept); err != nil {
+		return fmt.Errorf("fixed %s, but could not stage that for after the commit. "+
+			"Run the same git commit again: %w", strings.Join(files, ", "), err)
+	}
+
+	cmd := p.command("git", add...)
+	cmd.Env = append(cmd.Environ(), "GIT_INDEX_FILE="+kept)
+	_, err := output(cmd)
+
+	return err
 }
 
 // takeUnstaged returns the files that have changes which are not staged. The setup step in jig's lefthook.yml lists

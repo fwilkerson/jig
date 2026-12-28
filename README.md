@@ -4,7 +4,7 @@ One standard for each Go project. A commit fixes what a tool can fix, and one ch
 
 ```text
 jig init      sets a repository up, and brings it up to date after an upgrade of jig
-git commit    puts declarations in order, spaces statements, wraps Markdown, and stops at a mistake
+git commit    puts declarations in order, spaces statements, wraps Markdown and comments, and stops at a mistake
 jig check     runs every check: golangci-lint, the order of declarations, rumdl, go mod tidy, go test
 jig test      runs the tests alone, as jig check does, so that a pass counts for both
 jig strings   lists each message that the program shows its users, and the capture that shows it
@@ -89,11 +89,14 @@ linters:
 
 ## Commit
 
-The hook fixes the staged files and adds the fixes to the commit. It stops the commit where a person or an agent has to
-decide, such as at an error that the code ignores.
+The hook fixes the staged files, or those that `git commit` names, and adds the fixes to the commit. It stops the commit
+where a person or an agent has to decide, such as at an error that the code ignores.
 
 It also stops where it would have to fix a file that is only partly staged, since the fix could move the rest to the
 wrong place. Nothing changes then, and the output says what to do.
+
+In Go code, it fills a paragraph of a comment anew where a line is over 120 columns. It leaves a long line of code, or a
+long comment behind code, to you. `go doc github.com/fwilkerson/jig` says what else it does not wrap.
 
 `mise run fix` fixes the whole repository, or the files you name.
 
