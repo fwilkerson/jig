@@ -25,6 +25,13 @@ linters:
       # The default checks without ST1005, which rejects a message that rightly starts with a name, such as
       # "Rex gave no answer", and without QF, which staticcheck means as offers of an editor and not as problems.
       checks: ["all", "-ST1000", "-ST1003", "-ST1005", "-ST1016", "-ST1020", "-ST1021", "-ST1022", "-QF*"]
+    wsl_v5:
+      # A value and the line that completes it stand together right above the block that uses them, as in cmd := ... and
+      # cmd.Dir = dir above if err := cmd.Run(). With the default of 1, a blank line would come between the two.
+      cuddle-max-statements: 2
+      disable:
+        # It would do the same to cmd.Env = append(os.Environ(), "A=B").
+        - append
   exclusions:
     generated: strict
     presets:
