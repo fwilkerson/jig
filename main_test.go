@@ -226,6 +226,7 @@ func TestOnce(t *testing.T) {
 		"func half(n int) int { return n / 2 }\n\n"+
 		"func isEmpty(items []int) bool { return len(items) == 0 }\n\n"+
 		"func twice(n int) int { return 2 * n }\n")
+	r.write("cart_plan9.go", "package shop\n\nfunc plan() {}\n")
 	r.write("cart_test.go", "package shop\n\nimport \"testing\"\n\nfunc TestEmpty(*testing.T) { isEmpty(nil) }\n")
 	r.git("add", "-A")
 	r.git("commit", "-m", "count a cart")
@@ -242,10 +243,19 @@ func TestOnce(t *testing.T) {
 	}
 
 	const added = "cart.go:15: Cart.add, called at cart.go:10 in Cart.Total\n" +
-		"cart.go:29: isEmpty, called at cart.go:6 in Cart.Total\n"
+		"cart.go:29: isEmpty, called at cart.go:6 in Cart.Total\n" +
+		"cart_plan9.go: go does not build this file here, so its functions are not in the list.\n"
 
 	show("a range of commits, with a comma as in a sentence", "HEAD~1...HEAD,", added, false)
 	show("the directory of a package", ".", "b.go:3: label, called at a.go:3 in Name\n"+added, false)
+
+	if byPath, err := r.jig("once", r.dir); err != nil || !strings.HasSuffix(byPath, added) {
+		t.Errorf("jig once %s = %v, want the same as for the relative path:\n%s", r.dir, err, byPath)
+	}
+
+	r.write("new.go", "package shop\n\nfunc New() { fill() }\n\nfunc fill() {}\n")
+	show("one commit, and a file that git does not know yet", "HEAD", "new.go:5: fill, called at new.go:3 in New\n", false)
+	r.git("clean", "-q", "--force", "new.go")
 
 	r.write("cart.go", "package shop\n")
 	show("a range that ends before the changes in the checkout", "HEAD~1..HEAD", "jig: the Go files here differ from those at the "+

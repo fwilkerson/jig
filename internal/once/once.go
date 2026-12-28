@@ -33,38 +33,44 @@ type Function struct {
 	Caller   string // the function that holds the call, or empty for a call in a variable's value
 }
 
+// List is what [Changed] and [In] found.
+type List struct {
+	Functions []Function // by file and line
+	Unbuilt   []string   // files that go does not build here, as Path is written, whose functions are not in the list
+}
+
 type use struct {
 	pos    token.Pos
 	caller *types.Func
 	isCall bool
 }
 
-// Changed returns the private functions with one caller that a change adds or touches, by file and line. A function
-// that only moved is not touched. revs is one of these, as git diff takes them:
+// Changed lists the private functions with one caller that a change adds or touches. A function that only moved is not
+// touched. revs is one of these, as git diff takes them:
 //
 //	main...HEAD    what HEAD changed since it left main
 //	main..HEAD     what differs between main and HEAD
-//	main           what differs between main and the files in the working directory
+//	main           what differs between main and the files in the working directory, new ones too
 //
 // Changed reads the code from the working directory, so its Go files must be as the end of a range has them.
-func Changed(revs string) ([]Function, error) {
+func Changed(revs string) (List, error) {
 	base, end, isRange := strings.Cut(revs, "..")
 	end, sinceFork := strings.CutPrefix(end, ".")
 
 	base, err := commitHash(base)
 	if err != nil {
-		return nil, err
+		return List{}, err
 	}
 
 	if isRange {
 		if end, err = commitHash(end); err != nil {
-			return nil, err
+			return List{}, err
 		}
 
 		if changed, err := git("diff", "--name-only", end, "--", "*.go"); err != nil {
-			return nil, err
+			return List{}, err
 		} else if changed != "" {
-			return nil, fmt.Errorf("the Go files here differ from those at the end of %s. Commit your changes, or "+
+			return List{}, fmt.Errorf("the Go files here differ from those at the end of %s. Commit your changes, or "+
 				"check that end out", revs)
 		}
 	}
@@ -72,7 +78,7 @@ func Changed(revs string) ([]Function, error) {
 	if sinceFork {
 		out, err := git("merge-base", base, end)
 		if err != nil {
-			return nil, err
+			return List{}, err
 		}
 
 		base = strings.TrimSpace(out)
@@ -81,12 +87,26 @@ func Changed(revs string) ([]Function, error) {
 	// Without renames, git lists a moved file as one that is gone and one that is new.
 	out, err := git("diff", "--name-status", "--no-renames", "--relative", "-z", base, "--", "*.go")
 	if err != nil {
-		return nil, err
+		return List{}, err
 	}
 
 	var paths []string
 
 	before := map[string]bool{}
+
+	// git diff leaves out a file that git does not know yet.
+	if !isRange {
+		added, err := git("ls-files", "--others", "--exclude-standard", "-z", "--", "*.go")
+		if err != nil {
+			return List{}, err
+		}
+
+		for path := range strings.SplitSeq(strings.TrimSuffix(added, "\x00"), "\x00") {
+			if path != "" {
+				out += "A\x00" + path + "\x00"
+			}
+		}
+	}
 
 	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
 	for pair := range slices.Chunk(fields, 2) {
@@ -108,7 +128,7 @@ func Changed(revs string) ([]Function, error) {
 		if status != "A" {
 			src, err := git("show", base+":./"+path)
 			if err != nil {
-				return nil, err
+				return List{}, err
 			}
 
 			// Without the old code of a file that does not parse, all of its functions count as touched.
@@ -124,8 +144,8 @@ func Changed(revs string) ([]Function, error) {
 	return calledOnce(paths, before)
 }
 
-// In returns the private functions with one caller in the package in dir, by file and line.
-func In(dir string) ([]Function, error) {
+// In lists the private functions with one caller in the package in dir.
+func In(dir string) (List, error) {
 	return calledOnce(slices.DeleteFunc(order.Files(dir, "*.go"), isTest), nil)
 }
 
@@ -150,12 +170,12 @@ func calledName(call *ast.CallExpr) *ast.Ident {
 	return nil
 }
 
-// calledOnce returns the private functions with one call that the files at paths declare, by file and line. It leaves
-// out those whose source is in known.
-func calledOnce(paths []string, known map[string]bool) ([]Function, error) {
+// calledOnce lists the private functions with one call that the files at paths declare. It leaves out those whose
+// source is in known.
+func calledOnce(paths []string, known map[string]bool) (List, error) {
 	root, err := os.Getwd()
 	if err != nil {
-		return nil, err
+		return List{}, err
 	}
 
 	sources := map[string][]byte{} // by absolute path
@@ -165,26 +185,31 @@ func calledOnce(paths []string, known map[string]bool) ([]Function, error) {
 	for _, path := range paths {
 		src, err := os.ReadFile(path)
 		if err != nil {
-			return nil, err
+			return List{}, err
 		}
 
 		if order.Generated(src) {
 			continue
 		}
 
-		sources[filepath.Join(root, path)] = src
-		dirs = append(dirs, "./"+filepath.ToSlash(filepath.Dir(path)))
+		path, err = filepath.Abs(path)
+		if err != nil {
+			return List{}, err
+		}
+
+		sources[path] = src
+		dirs = append(dirs, filepath.Dir(path))
 	}
 
 	if len(sources) == 0 {
-		return nil, ErrNoCode
+		return List{}, ErrNoCode
 	}
 
 	slices.Sort(dirs)
 
 	pkgs, err := typed.Load(root, slices.Compact(dirs)...)
 	if err != nil {
-		return nil, err
+		return List{}, err
 	}
 
 	fromRoot := func(path string) string {
@@ -195,12 +220,16 @@ func calledOnce(paths []string, known map[string]bool) ([]Function, error) {
 		return filepath.ToSlash(path)
 	}
 
-	var found []Function
+	var list List
+
+	built := map[string]bool{}
 
 	for _, p := range pkgs {
 		uses := functionUses(p)
 
 		for _, f := range p.Files {
+			built[p.Fset.PositionFor(f.Pos(), false).Filename] = true
+
 			for _, decl := range f.Decls {
 				decl, ok := decl.(*ast.FuncDecl)
 				if !ok || decl.Name.IsExported() {
@@ -222,7 +251,7 @@ func calledOnce(paths []string, known map[string]bool) ([]Function, error) {
 
 				call := uses[fn][0]
 				callAt := p.Fset.PositionFor(call.pos, false)
-				found = append(found, Function{
+				list.Functions = append(list.Functions, Function{
 					Path: fromRoot(at.Filename), Line: at.Line, Name: name(fn),
 					CallPath: fromRoot(callAt.Filename), CallLine: callAt.Line, Caller: name(call.caller),
 				})
@@ -230,9 +259,19 @@ func calledOnce(paths []string, known map[string]bool) ([]Function, error) {
 		}
 	}
 
-	slices.SortFunc(found, func(a, b Function) int { return cmp.Or(strings.Compare(a.Path, b.Path), a.Line-b.Line) })
+	slices.SortFunc(list.Functions, func(a, b Function) int {
+		return cmp.Or(strings.Compare(a.Path, b.Path), a.Line-b.Line)
+	})
 
-	return found, nil
+	for path := range sources {
+		if !built[path] {
+			list.Unbuilt = append(list.Unbuilt, fromRoot(path))
+		}
+	}
+
+	slices.Sort(list.Unbuilt)
+
+	return list, nil
 }
 
 // commitHash returns the hash of the commit that rev names, or of HEAD if rev is empty.

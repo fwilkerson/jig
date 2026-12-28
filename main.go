@@ -143,7 +143,8 @@
 // you can copy them out of a sentence.
 //
 // Calls in tests do not count. The list leaves out a function that only moved, one that the code also uses without a
-// call, such as a callback, and those in generated files. The code must compile.
+// call, such as a callback, and those in generated files. The code must compile. After the list, jig once names each
+// file that go does not build on this system.
 package main
 
 import (
@@ -251,7 +252,7 @@ func listCalledOnce(where string) error {
 		find = once.In
 	}
 
-	found, err := find(where)
+	list, err := find(where)
 	if errors.Is(err, once.ErrNoCode) {
 		fmt.Printf("There is no Go code outside of tests in %s.\n", where)
 		return nil
@@ -261,11 +262,11 @@ func listCalledOnce(where string) error {
 		return err
 	}
 
-	if len(found) == 0 {
+	if len(list.Functions) == 0 {
 		fmt.Printf("No private function in %s has just one caller.\n", where)
 	}
 
-	for _, f := range found {
+	for _, f := range list.Functions {
 		fmt.Printf("%s:%d: %s, called at %s:%d", f.Path, f.Line, f.Name, f.CallPath, f.CallLine)
 
 		if f.Caller != "" {
@@ -273,6 +274,10 @@ func listCalledOnce(where string) error {
 		}
 
 		fmt.Println()
+	}
+
+	for _, path := range list.Unbuilt {
+		fmt.Printf("%s: go does not build this file here, so its functions are not in the list.\n", path)
 	}
 
 	return nil
