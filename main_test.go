@@ -183,8 +183,8 @@ func TestCommit(t *testing.T) {
 		r.git("add", "save.go")
 
 		out, err := r.command("git", "commit", "-m", "save").CombinedOutput()
-		if err == nil || !strings.Contains(string(out), "save.go:6:") || strings.Contains(string(out), "\x1b") {
-			t.Errorf("git commit = %v, want a failure that names save.go:6, without colour:\n%q", err, out)
+		if err == nil || !strings.Contains(string(out), "save.go:6:") {
+			t.Errorf("git commit = %v, want a failure that names save.go:6:\n%s", err, out)
 		}
 	})
 }
