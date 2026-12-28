@@ -3,6 +3,7 @@
 //
 // jig owns each file in .config/jig, and .config/mise/conf.d/jig.toml, and Init writes them again after an upgrade.
 // What a project adds goes in files that Init never changes: mise.toml, lefthook.yml, .rumdl.toml and .golangci.yml.
+// Init also has GoLand use jig's linters, where a project is open in it.
 package setup
 
 import (
@@ -469,6 +470,9 @@ func Init(version string, out io.Writer) error {
 		return err
 	}
 
+	wroteGoLand, golandTodo := p.setUpGoLand()
+	wrote = append(wrote, wroteGoLand...)
+
 	if err := p.lockTools(); err != nil {
 		return err
 	}
@@ -514,7 +518,7 @@ func Init(version string, out io.Writer) error {
 			"this in .rumdl.toml, above what you keep of yours: extends = %q", config, rumdlConfig))
 	}
 
-	if left = slices.Concat(left, tasks, versions); len(left) > 0 {
+	if left = slices.Concat(left, tasks, versions, golandTodo); len(left) > 0 {
 		p.printf("\nLeft for you to do:\n")
 	}
 

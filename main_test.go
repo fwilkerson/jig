@@ -165,8 +165,21 @@ func TestInit(t *testing.T) {
 		r.write(name, text)
 	}
 
+	const (
+		goland = ".idea/golinter.xml"
+		broken = "<project version=\"4\">\n  <component\n"
+	)
+
+	r.write(goland, broken)
+
 	out := r.init()
 	capture.Text(t, "a repository with a setup of its own", "$ go tool jig init\n"+out)
+
+	if got := r.read(goland); got != broken {
+		t.Errorf("jig init changed %s, which is no XML, to\n%s", goland, got)
+	}
+
+	r.write(goland, strings.Replace(broken, "<component\n", "</project>", 1))
 
 	const shared = ".config/jig/golangci.yml"
 
@@ -178,11 +191,15 @@ func TestInit(t *testing.T) {
 		t.Errorf("jig check = %v with an old %s, want a failure that names it:\n%s", err, shared, out)
 	}
 
-	r.init()
+	if out := r.init(); !strings.Contains(out, "wrote "+goland+"\n") {
+		t.Errorf("jig init does not say that it wrote %s:\n%s", goland, out)
+	}
 
 	if got := r.read(shared); got != config {
 		t.Errorf("jig init left %s as\n%s\nwant\n%s", shared, got, config)
 	}
+
+	r.write(goland, strings.Replace(r.read(goland), "\"false\"", "\"true\"", 1)) // only the fast linters
 
 	out = r.init()
 	if !strings.Contains(out, "Nothing to write") {

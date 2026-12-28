@@ -29,7 +29,25 @@ mise run check
 To upgrade jig, run the same command again. It moves `go.mod` to the new version too. Where something else raised the
 version in `go.mod`, such as a bot, run `go tool jig init`. `jig check` fails until you do.
 
-Each new clone needs the git hook, so run `go tool jig init` once there. It writes nothing else.
+Each new clone needs the git hook, so run `go tool jig init` once there. Apart from GoLand's setting, if you
+use that, it writes nothing else.
+
+## See problems in your editor
+
+If the project is open in GoLand, so that it has a directory `.idea`, `jig init` has GoLand run jig's linters as you
+type. It changes `.idea/golinter.xml` only while that names another config or none, so you can turn on "Only fast
+linters" there afterwards. If you open the project in GoLand later, run `go tool jig init` again.
+
+GoLand also has to have golangci-lint on. It turns that on by itself where the project has a `.golangci.yml` of its own.
+Otherwise, turn on the inspection "Warnings from 'golangci-lint'" under Settings | Editor | Inspections.
+
+In another editor, give golangci-lint this config, relative to the root of the project:
+
+```text
+.config/jig/golangci.yml
+```
+
+An editor takes one config, so it does not show what the rules in your `.golangci.yml` find. `jig check` does.
 
 ## Add your own rules
 

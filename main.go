@@ -37,6 +37,10 @@
 //	lefthook.yml     jobs for git's hooks
 //	mise.toml        tasks and tools
 //
+// If there is a directory .idea, jig init also has GoLand run golangci-lint with .config/jig/golangci.yml and all its
+// linters. It changes only these settings in .idea/golinter.xml, and only while that does not name jig's config. jig
+// check does not look at it.
+//
 // # Check
 //
 // jig check runs go mod tidy -diff, jig sort -l, golangci-lint, rumdl and the tests, and exits 1 if one of them

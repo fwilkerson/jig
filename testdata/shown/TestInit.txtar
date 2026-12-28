@@ -13,5 +13,6 @@ Left for you to do:
 - git runs your own hook .git/hooks/pre-commit, and lefthook would take its place. So jig's does not run on a commit yet. Add what yours does to lefthook.yml as a job, delete it, then run go tool jig init again.
 - jig checks Markdown by its own rules alone, and not by .rumdl.toml. To have both, put this in .rumdl.toml, above what you keep of yours: extends = ".config/jig/rumdl.toml"
 - mise.toml has a task named check, which hides jig's. Rename it, or go on running jig's with go tool jig check.
+- GoLand may not show what jig's linters find, since jig cannot change .idea/golinter.xml: XML syntax error on line 3: unexpected EOF. In GoLand, under Settings | Go | Linters, set Use config to .config/jig/golangci.yml, and turn off Only fast linters.
 
 Next, run: go tool jig check
