@@ -430,6 +430,7 @@ func lintArgs(config string) []string {
 	return []string{
 		"exec", "--", "golangci-lint", "run", "--config", config,
 		"--issues-exit-code=1", "--path-mode=", "--path-prefix=",
-		"--allow-serial-runners", // or it fails while another project runs it
+		// Or it fails while another run goes on. Its cache is a fork of Go's, which many processes can use at once.
+		"--allow-parallel-runners",
 	}
 }
