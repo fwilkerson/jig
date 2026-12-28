@@ -559,7 +559,7 @@ func open(out io.Writer) (project, error) {
 	return p, nil
 }
 
-// openForTools finds the project of the working directory for a command that runs tools which mise installs.
+// openForTools is open for a command that runs tools from mise. It fails if mise is not installed.
 func openForTools(out io.Writer) (project, error) {
 	if _, err := exec.LookPath("mise"); err != nil {
 		return project{}, errNoMise // which each tool would say in its own words

@@ -48,16 +48,6 @@ type result struct {
 	took    time.Duration
 }
 
-// ended is the line for a check that ended. width is that of the longest name.
-func (s Style) ended(r result, width int) string {
-	mark := s.paint(green, "✓")
-	if !r.passed {
-		mark = s.paint(red, "✗")
-	}
-
-	return fmt.Sprintf("%s %-*s  %s\n", mark, width, r.name, s.paint(faint, fmt.Sprintf("%.1fs", r.took.Seconds())))
-}
-
 func (s Style) paint(color int, text string) string {
 	if !s.Color {
 		return text
@@ -74,6 +64,16 @@ func (s Style) problems(r result) string {
 	return "\n" + s.paint(bold, r.name) + "\n" + text
 }
 
+// statusLine returns the line that says whether a check passed and how long it took. width is that of the longest name.
+func (s Style) statusLine(r result, width int) string {
+	mark := s.paint(green, "✓")
+	if !r.passed {
+		mark = s.paint(red, "✗")
+	}
+
+	return fmt.Sprintf("%s %-*s  %s\n", mark, width, r.name, s.paint(faint, fmt.Sprintf("%.1fs", r.took.Seconds())))
+}
+
 // report runs checks and prints how they went, in style. What jig itself has to say of a failure goes to stderr.
 func (p project) report(checks []check, stderr io.Writer, style Style) error {
 	width := 0
@@ -81,9 +81,9 @@ func (p project) report(checks []check, stderr io.Writer, style Style) error {
 		width = max(width, len(c.name))
 	}
 
-	results := p.together(checks, func(r result) {
+	results := p.runTogether(checks, func(r result) {
 		if style.Person {
-			p.printf("%s", style.ended(r, width))
+			p.printf("%s", style.statusLine(r, width))
 		}
 	})
 
@@ -125,14 +125,14 @@ func (p project) report(checks []check, stderr io.Writer, style Style) error {
 	return ErrFound
 }
 
-// together runs checks at the same time, and returns their results in the order of checks. It calls ended as each of
+// runTogether runs checks at the same time, and returns their results in the order of checks. It calls ended as each of
 // them ends, with one call at a time.
-func (p project) together(checks []check, ended func(result)) []result {
+func (p project) runTogether(checks []check, ended func(result)) []result {
 	results := make([]result, len(checks))
 
 	var (
 		running sync.WaitGroup
-		one     sync.Mutex
+		mu      sync.Mutex
 	)
 
 	for i, c := range checks {
@@ -146,8 +146,8 @@ func (p project) together(checks []check, ended func(result)) []result {
 			passed := c.passes(own)
 			results[i] = result{c, passed, printed.Bytes(), time.Since(start)}
 
-			one.Lock()
-			defer one.Unlock()
+			mu.Lock()
+			defer mu.Unlock()
 
 			ended(results[i])
 		})

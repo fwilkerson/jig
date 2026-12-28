@@ -126,7 +126,7 @@ func (p project) checks(all selection) []check {
 
 	return []check{
 		testCheck,
-		{"jig init", "", project.fresh},
+		{"jig init", "", project.ownFilesCurrent},
 		{"go mod tidy", fix, func(p project) bool { return p.passes("go", "mod", "tidy", "-diff") }},
 		{"jig sort", fix, func(p project) bool { return p.sorted(all.goFiles) }},
 		{"golangci-lint", fix, func(p project) bool { return p.lints(all.packages) }},
@@ -164,20 +164,6 @@ func (p project) fix(s selection) error {
 	return nil
 }
 
-// fresh reports whether each file of jig's is as this version of jig writes it, and prints those that are not.
-func (p project) fresh() bool {
-	stale, err := p.stale()
-	if err != nil {
-		p.printf("%v\n", err)
-	}
-
-	for _, path := range stale {
-		p.printf("%s is not as this version of jig writes it. Run go tool jig init.\n", path)
-	}
-
-	return err == nil && len(stale) == 0
-}
-
 // inModule reports whether no go.mod lies between dir and the root.
 func (p project) inModule(dir string) bool {
 	for ; dir != "."; dir = path.Dir(dir) {
@@ -209,7 +195,7 @@ func (p project) lints(packages []string) bool {
 
 	passes := true
 
-	for _, r := range p.together(runs, func(result) {}) {
+	for _, r := range p.runTogether(runs, func(result) {}) {
 		if !r.passed {
 			p.printf("%s", r.printed)
 
@@ -283,6 +269,20 @@ func (p project) lintsFiles(packages, files []string) (bool, error) {
 	}
 
 	return passes, nil
+}
+
+// ownFilesCurrent reports whether each file of jig's is as this version writes it, and prints those that are not.
+func (p project) ownFilesCurrent() bool {
+	stale, err := p.stale()
+	if err != nil {
+		p.printf("%v\n", err)
+	}
+
+	for _, path := range stale {
+		p.printf("%s is not as this version of jig writes it. Run go tool jig init.\n", path)
+	}
+
+	return err == nil && len(stale) == 0
 }
 
 // passes runs a command in the root, shows what it prints, and reports whether it exits with 0.
