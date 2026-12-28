@@ -40,6 +40,8 @@ you type. If you open the project in GoLand later, run `go tool jig init` again.
 - `.idea/golinter.xml`, while that names another config or none. So you can turn on "Only fast linters" afterwards.
 - `.idea/inspectionProfiles/Project_Default.xml`, while that says neither on nor off for the inspection "Warnings from
   'golangci-lint'", which GoLand has off at first. If you chose another profile for the project, turn it on there.
+  Where the file is missing, jig starts one with GoLand's defaults, and not with what you changed in the profile of the
+  IDE.
 
 In another editor, give golangci-lint this config, relative to the root of the project:
 

@@ -1,9 +1,11 @@
 package setup
 
 import (
+	"bytes"
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -123,6 +125,43 @@ func (p project) usesOtherGoLandProfile() bool {
 		p.mentions(golandProfileChoice, name) && !p.mentions(golandProfileChoice, name+` value="Project Default"`)
 }
 
+// decodeGoLand decodes text, the content of a file of GoLand's, into file. Unlike xml.Unmarshal, it fails if there is
+// anything but the one element, such as what a merge left behind.
+func decodeGoLand(text string, file any) error {
+	decoder := xml.NewDecoder(strings.NewReader(text))
+	depth, roots := 0, 0
+
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF {
+			return xml.Unmarshal([]byte(text), file)
+		}
+
+		if err != nil {
+			return err
+		}
+
+		switch t := token.(type) {
+		case xml.StartElement:
+			if depth == 0 {
+				roots++
+			}
+
+			depth++
+		case xml.EndElement:
+			depth--
+		case xml.CharData:
+			if depth == 0 && len(bytes.TrimSpace(t)) > 0 {
+				return fmt.Errorf("it has text outside of its XML: %q", bytes.TrimSpace(t))
+			}
+		}
+
+		if roots > 1 {
+			return errors.New("it holds more than one XML document")
+		}
+	}
+}
+
 // golandSaysWhetherToLint reports whether text, the content of golandProfile, says anything of golangci-lint, be it
 // that it is on or that it is off.
 func golandSaysWhetherToLint(text string) (bool, error) {
@@ -132,7 +171,7 @@ func golandSaysWhetherToLint(text string) (bool, error) {
 			Class string `xml:"class,attr"`
 		} `xml:"profile>inspection_tool"`
 	}
-	if err := xml.Unmarshal([]byte(text), &file); err != nil {
+	if err := decodeGoLand(text, &file); err != nil {
 		return false, err
 	}
 
@@ -157,7 +196,7 @@ func golandUsesJig(text string) (bool, error) {
 			} `xml:"option"`
 		} `xml:"component"`
 	}
-	if err := xml.Unmarshal([]byte(text), &file); err != nil {
+	if err := decodeGoLand(text, &file); err != nil {
 		return false, err
 	}
 

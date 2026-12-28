@@ -62,6 +62,8 @@
   stay the developer's.
 - **A project that uses another inspection profile keeps it as it is.** `profiles_settings.xml` says so, and GoLand then
   ignores `Project_Default.xml`.
+- **A profile that jig starts has GoLand's defaults for all else.** GoLand itself would start it as a copy of the IDE's
+  current profile, which jig does not read.
 - **jig changes the file only where it does not name jig's config.** So a developer who then wants only fast linters
   keeps that.
 - **`.idea` counts only at the root of the repository**, where `jig init` runs.

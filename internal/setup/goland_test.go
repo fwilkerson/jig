@@ -8,6 +8,16 @@ import (
 	"testing"
 )
 
+func TestGolandUsesJigFailsOnInvalidXML(t *testing.T) {
+	valid := golandWithJig("<project version=\"4\">\n</project>")
+
+	for _, text := range []string{"", valid + "\n>>>>>>> theirs\n", valid + valid} {
+		if _, err := golandUsesJig(text); err == nil {
+			t.Errorf("golandUsesJig passes, want an error for\n%s", text)
+		}
+	}
+}
+
 // TestGolandWithJigKeepsOtherSettings has GoLand use jig's config in files that hold settings of the developer's own.
 func TestGolandWithJigKeepsOtherSettings(t *testing.T) {
 	const (
