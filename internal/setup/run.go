@@ -1,8 +1,11 @@
 package setup
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"go/build"
+	"go/token"
 	"io"
 	"maps"
 	"os"
@@ -79,18 +82,87 @@ func (p project) inModule(dir string) bool {
 	return true
 }
 
-// lints runs golangci-lint with jig's config, and then with the project's own.
-func (p project) lints(packages []string) bool {
-	if len(packages) == 0 {
-		return true
+// lintConfigs returns the configs to run golangci-lint with, one after the other, since it cannot join two.
+func (p project) lintConfigs() []string {
+	if own := p.find(golangciNames); own != "" {
+		return []string{golangciConfig, own}
 	}
 
-	passes := p.passes("mise", append(lintArgs(golangciConfig), packages...)...)
-	if own := p.find(golangciNames); own != "" {
-		passes = p.passes("mise", append(lintArgs(own), packages...)...) && passes
+	return []string{golangciConfig}
+}
+
+// lints runs golangci-lint with jig's config, and then with the project's own.
+func (p project) lints(packages []string) bool {
+	passes := true
+	for _, config := range p.lintConfigs() {
+		passes = p.passes("mise", append(lintArgs(config), packages...)...) && passes
 	}
 
 	return passes
+}
+
+// lintsFiles is lints for a commit. It leaves out what golangci-lint finds in the other files of a package, since a
+// commit neither holds nor fixes them. An error of the compiler stays, as golangci-lint then sees no other problem.
+func (p project) lintsFiles(packages, files []string) (bool, error) {
+	if len(packages) == 0 {
+		return true, nil
+	}
+
+	report, err := os.CreateTemp("", "jig-lint-*.json")
+	if err != nil {
+		return false, err
+	}
+
+	_ = report.Close()
+
+	defer os.Remove(report.Name())
+
+	passes := true
+
+	for _, config := range p.lintConfigs() {
+		// golangci-lint adds to nothing if it fails early, and the report would be the one before.
+		if err := os.Truncate(report.Name(), 0); err != nil {
+			return false, err
+		}
+
+		args := append(lintArgs(config), "--output.json.path", report.Name())
+		_, runErr := p.output("mise", append(args, packages...)...)
+
+		body, err := os.ReadFile(report.Name())
+		if err != nil {
+			return false, err
+		}
+
+		var found struct {
+			Issues []struct {
+				FromLinter, Text string
+				SourceLines      []string
+				Pos              token.Position
+			}
+		}
+
+		// It exits with 1 when it has found something, and with another number when it could not look.
+		exit, _ := errors.AsType[*exec.ExitError](runErr)
+		if runErr != nil && (exit == nil || exit.ExitCode() != 1) || json.Unmarshal(body, &found) != nil {
+			return false, fmt.Errorf("golangci-lint could not check the commit: %w", runErr)
+		}
+
+		for _, issue := range found.Issues {
+			if issue.FromLinter != "typecheck" && !slices.Contains(files, filepath.ToSlash(issue.Pos.Filename)) {
+				continue
+			}
+
+			p.printf("%s: %s (%s)\n", issue.Pos, issue.Text, issue.FromLinter)
+
+			for _, line := range issue.SourceLines {
+				p.printf("%s\n", line)
+			}
+
+			passes = false
+		}
+	}
+
+	return passes, nil
 }
 
 // passes runs a command, shows what it prints, and reports whether it exits with 0.
@@ -127,9 +199,12 @@ func (p project) pick(files []string) selection {
 
 			s.goFiles = append(s.goFiles, name)
 
-			// golangci-lint refuses a package of another module.
+			// golangci-lint refuses a package of another module, and one whose files all need another system or tag.
 			dir := path.Dir(name)
-			if pkg := "./" + dir; p.inModule(dir) && !slices.Contains(s.packages, pkg) {
+			_, err := build.ImportDir(p.path(dir), 0)
+			_, isEmpty := errors.AsType[*build.NoGoError](err)
+
+			if pkg := "./" + dir; p.inModule(dir) && !isEmpty && !slices.Contains(s.packages, pkg) {
 				s.packages = append(s.packages, pkg)
 			}
 		}

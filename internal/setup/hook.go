@@ -106,7 +106,11 @@ func Hook(out io.Writer) error {
 		}
 	}
 
-	linted := p.lints(s.packages)
+	linted, err := p.lintsFiles(s.packages, s.goFiles)
+	if err != nil {
+		return err
+	}
+
 	if !p.rumdl("check", s.markdown) || !p.sorted(s.goFiles) || !linted {
 		p.printf("jig: there is no commit. Fix by hand what is above, stage it, and commit again.\n")
 		return ErrFound
