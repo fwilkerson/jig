@@ -49,13 +49,17 @@
 // run go test -trimpath, and the tests see only these variables:
 //
 //   - what mise env prints for the project, such as each variable under [env] in mise.toml
-//   - HOME, GOCACHE, GOENV, GOMODCACHE, GOPATH and MISE_DATA_DIR
+//   - HOME, GOCACHE, GOENV, GOMODCACHE, GOPATH, GOROOT and MISE_DATA_DIR
+//   - MISE_CONFIG_DIR and MISE_STATE_DIR, if mise keeps these elsewhere than usual
 //   - PATH, with go, the project's tools, mise and its shims, and the directories of the system and of Homebrew
 //
 // So a test that needs another variable fails until mise.toml sets it. That may take the value from the shell:
 //
 //	[env]
 //	SHOP_DB = "{{env.SHOP_DB}}"
+//
+// The go that builds the tests sees no more than they do. Keep a setting of its own, such as GOFLAGS or GOPRIVATE,
+// under [env] too, or have go env -w save it for all projects.
 //
 // This runs the tests of one package, and jig check then does not run them again:
 //
@@ -166,7 +170,7 @@ func main() {
 
 	// go test reads what follows, flags too.
 	if command == "test" {
-		exit(setup.Test(args, os.Stdout))
+		exit(setup.Test(args, os.Stdout, os.Stderr))
 	}
 
 	// Only sort takes a flag, and only sort and fix take names.

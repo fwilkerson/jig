@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,22 +19,24 @@ const systemPath = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sb
 // test runs go test in dir, and reports whether it passes. go answers from an earlier run if that run had the same
 // binary, and if each variable that the test read is as it was. -trimpath keeps the path of the checkout out of the
 // binary, and testEnv keeps out what differs from one shell to the next.
-func (p project) test(dir string, args []string) (bool, error) {
+//
+// What jig has to say of a failure goes to stderr, since another program may read what go prints with -json.
+func (p project) test(dir string, args []string, stderr io.Writer) (bool, error) {
 	goroot, env, err := p.testEnv()
 	if err != nil {
 		return false, err
 	}
 
 	cmd := exec.Command(filepath.Join(goroot, "bin", "go"), append([]string{"test", "-trimpath"}, args...)...)
-	cmd.Dir, cmd.Env = dir, env
+	cmd.Dir, cmd.Env, cmd.Stderr = dir, env, stderr
 
 	if p.show(cmd) {
 		return true, nil
 	}
 
-	p.printf("\njig: tests see only a few of the variables that are set here. Set another that they need under [env] " +
-		"in mise.toml.\nAnd the paths that runtime.Caller gives are not on disk, so tests have to find files from " +
-		"their working directory.\n")
+	_, _ = fmt.Fprint(stderr, "\njig: tests see only a few of the variables that are set here. Set another that they "+
+		"need under [env] in mise.toml.\nAnd the paths that runtime.Caller gives are not on disk, so tests have to "+
+		"find files from their working directory.\n")
 
 	return false, nil
 }
@@ -55,7 +58,7 @@ func (p project) testEnv() (goroot string, env []string, err error) {
 
 	// The rest of the shell's variables are for a value in mise.toml that takes one, such as "{{env.SHOP_DB}}".
 	cmd := p.command(mise, "env", "--json")
-	cmd.Env = append(cmd.Environ(), "PATH="+filepath.Dir(mise)+":"+systemPath)
+	cmd.Env = append(cmd.Environ(), "PATH="+filepath.Join(miseData(), "shims")+":"+filepath.Dir(mise)+":"+systemPath)
 
 	own := map[string]string{}
 	if err := readJSON(&own, cmd); err != nil {
@@ -68,6 +71,17 @@ func (p project) testEnv() (goroot string, env []string, err error) {
 	}
 
 	vars := map[string]string{"HOME": os.Getenv("HOME"), "MISE_DATA_DIR": miseData()}
+
+	// Without these, a shim would miss a config and the trust in it that are not where mise looks by itself.
+	for name, from := range map[string][2]string{
+		"MISE_CONFIG_DIR": {"XDG_CONFIG_HOME", ".config"},
+		"MISE_STATE_DIR":  {"XDG_STATE_HOME", ".local/state"},
+	} {
+		if dir := miseDir(name, from[0], from[1]); dir != filepath.Join(os.Getenv("HOME"), from[1], "mise") {
+			vars[name] = dir
+		}
+	}
+
 	maps.Copy(vars, golang)
 	maps.Copy(vars, own)              // a project can set each of the others itself
 	vars["GOROOT"] = golang["GOROOT"] // where go.mod asks for a newer go, it is not mise's
@@ -83,8 +97,8 @@ func (p project) testEnv() (goroot string, env []string, err error) {
 	return golang["GOROOT"], env, nil
 }
 
-// testPath takes the tools that only the developer's own config of mise names out of a PATH that mise made, and adds
-// mise's shims, which run them. To answer from an earlier run, go resolves the links in each path that a test looked
+// testPath takes the tools that only the developer's own config of mise names out of a PATH that mise made. Its shims,
+// which are on PATH too, run them. To answer from an earlier run, go resolves the links in each path that a test looked
 // at, so dozens of directories cost seconds. And a new version of such a tool would have each test run again.
 func (p project) testPath(path string) (string, error) {
 	var tools map[string][]struct {
@@ -108,12 +122,12 @@ func (p project) testPath(path string) (string, error) {
 		return within(dir, filepath.Join(miseData(), "installs"))
 	})
 
-	return strings.Join(append(dirs, filepath.Join(miseData(), "shims")), ":"), nil
+	return strings.Join(dirs, ":"), nil
 }
 
 // Test runs go test with args as Check does, so that what passes here does not run again there. A path in args is from
 // the working directory. Without args, it tests each package of the module.
-func Test(args []string, out io.Writer) error {
+func Test(args []string, out, stderr io.Writer) error {
 	p, err := open(out)
 	if err != nil {
 		return err
@@ -124,7 +138,7 @@ func Test(args []string, out io.Writer) error {
 		dir, args = p.root, []string{"./..."}
 	}
 
-	passes, err := p.test(dir, args)
+	passes, err := p.test(dir, args, stderr)
 	if err == nil && !passes {
 		return ErrFound
 	}
@@ -133,17 +147,12 @@ func Test(args []string, out io.Writer) error {
 }
 
 // miseData returns the directory in which mise keeps its tools.
-func miseData() string {
-	if dir := os.Getenv("MISE_DATA_DIR"); dir != "" {
-		return dir
-	}
+func miseData() string { return miseDir("MISE_DATA_DIR", "XDG_DATA_HOME", ".local/share") }
 
-	data := os.Getenv("XDG_DATA_HOME")
-	if data == "" {
-		data = filepath.Join(os.Getenv("HOME"), ".local", "share")
-	}
-
-	return filepath.Join(data, "mise")
+// miseDir returns the directory that the variable name gives mise, or xdg, or else the usual one in HOME.
+func miseDir(name, xdg, usual string) string {
+	home := cmp.Or(os.Getenv(xdg), filepath.Join(os.Getenv("HOME"), usual))
+	return cmp.Or(os.Getenv(name), filepath.Join(home, "mise"))
 }
 
 // readJSON reads what cmd prints into v.

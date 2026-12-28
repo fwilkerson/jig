@@ -231,7 +231,10 @@ func (p project) rumdlArgs(command string, paths []string) []string {
 
 // show runs a command, shows what it prints, and reports whether it exits with 0.
 func (p project) show(cmd *exec.Cmd) bool {
-	cmd.Stdout, cmd.Stderr = p.out, p.out
+	cmd.Stdout = p.out
+	if cmd.Stderr == nil {
+		cmd.Stderr = p.out
+	}
 
 	err := cmd.Run()
 	if _, ran := errors.AsType[*exec.ExitError](err); err != nil && !ran {
@@ -346,7 +349,7 @@ func Check(out io.Writer) error {
 	run("golangci-lint", p.lints(all.packages))
 	run("rumdl", p.rumdl("check", all.markdown))
 
-	tested, err := p.test(p.root, []string{"./..."})
+	tested, err := p.test(p.root, []string{"./..."}, out)
 	if err != nil {
 		return err
 	}
