@@ -13,9 +13,9 @@ delete one that the code now holds or that no longer matters. This is no log, an
 - **Accept work that the two of you have settled.** Read the diff, and run `kiln accept <job>` where it does what they
   approved. Then tell them what landed. What goes beyond that, or needs their taste, is theirs to accept, and so is any
   change to the text of `/legible`. (2026-12-28)
-- **Their time is scarce.** Settle what you can, and bring them results, surprises and questions of taste. To read and
-  judge a batch of functions costs them an hour, so ask for no more of those. (2026-12-28)
-- **Challenge them, and expect the same.** Much of this is subjective, and they like to debate it. (2026-12-27)
+- **Their time is scarce.** Settle what you can, and bring them results, surprises and questions of taste. Judging a
+  batch of functions takes them long, so ask for no more of those. (2026-12-28)
+- **Challenge them, and expect the same.** Much of this is subjective, and they do not mind a debate. (2026-12-27)
 
 ## Learned by coordinators
 
