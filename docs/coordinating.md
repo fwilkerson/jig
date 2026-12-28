@@ -50,6 +50,9 @@ delete one that the code now holds or that no longer matters. This is no log, an
 
 - `kiln coordinate` starts a coordinator that hears of its jobs by itself, and reads `.kiln/coordinating.md`. The
   developer decides when jig's next one starts that way. This page moves there then. (2026-12-28)
+- **Watch whether `/legible` gets picky at `xhigh`.** The developer has seen that in reviews at a high effort. Each
+  job's report lists the finds and which ones the session left. In the trial, a look at one commit raised 5, against 4
+  at medium. Judges called almost none too small, so that told nothing. (2026-12-28)
 - If names still come out too long, or it raises the name of a test, try "two to four words" in its text, with more for
   tests. The developer calls that a decent start. (2026-12-28)
 - A project may want its own fix in jig's commit hook. Build that once a second one does. (2026-12-28)
