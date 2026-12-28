@@ -258,8 +258,14 @@ func TestInit(t *testing.T) {
 	}
 }
 
-// TestMain has the test binary stand in for the command where a test asks for it, so that a test runs what it built.
+// TestMain has the test binary stand in for the command where a test asks for it, so that a test runs what it built. It
+// also stands in for gh, by its name.
 func TestMain(m *testing.M) {
+	if filepath.Base(os.Args[0]) == "gh" {
+		fakeGitHub(os.Args[1:])
+		return
+	}
+
 	if os.Getenv("RUN_JIG") != "" {
 		main()
 		return

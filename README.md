@@ -9,6 +9,7 @@ jig check     runs every check: golangci-lint, the order of declarations, rumdl,
 jig test      runs the tests alone, as jig check does, so that a pass counts for both
 jig strings   lists each message that the program shows its users, and the capture that shows it
 jig once      lists each private function with one caller that a change touches
+jig release   takes main to a release on GitHub that was tried, and goes on where it stopped
 ```
 
 An agent gets brief output: one line if all is well, or else only what failed. At your own terminal, you get a line for
@@ -160,6 +161,32 @@ order/order.go:31: Order.addTax, called at order/order.go:58 in Order.total
 ```
 
 A function in this list is no problem, and `jig check` says nothing of it.
+
+## Release
+
+Choose the version, write the notes in a file, and run this on main:
+
+```text
+$ go tool jig release v0.5.0 notes.md
+jig: v0.5.0 is out, and try-release passed. See https://github.com/ada/shop/releases/tag/v0.5.0
+```
+
+It pushes main, waits for CI, pushes an annotated tag with the notes, creates the release on GitHub, and tries it. This
+needs [`gh`](https://cli.github.com) with a login. If it stops, it says why and what to do. Then run the same command
+again, and it goes on from there.
+
+To try a release, it runs the mise task `try-release` with the version. Write that task in `mise.toml`, and have it fail
+if the published version does not work:
+
+```toml
+[tasks.try-release]
+run = "go run ./internal/tryrelease"
+```
+
+Without the task, the release is out untried, and the output says so. No workflow of yours may create the release on
+GitHub too. One that adds files to it can start on the event `release`.
+
+`go doc github.com/fwilkerson/jig` says what it checks first, and which workflows it waits for.
 
 ## License
 

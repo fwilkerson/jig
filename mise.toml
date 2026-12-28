@@ -1,0 +1,7 @@
+# The tasks for work on jig that no other project needs. .config/mise/conf.d/jig.toml holds the others, and the tools.
+#
+# This file holds no template, so that mise loads it without asking whether to trust it.
+
+[tasks.try-release]
+description = "Try a published version of jig in a new project. jig release runs it with the version"
+run = "go run ./internal/tryrelease"

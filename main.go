@@ -16,6 +16,8 @@
 //	                      put the declarations of each Go file in order; with -l, only list the files that are not
 //	jig strings           list each message that the program shows, and the capture that shows it
 //	jig once <range|dir>  list each private function with one caller that a change touches, or that a package has
+//	jig release <version> <notes file>
+//	                      release the last commit of main on GitHub, or go on where that stopped
 //	jig hook              fix and check the staged files; git runs it before each commit
 //
 // jig init adds jig to go.mod as a tool, so from then on a project runs its own version with go tool jig.
@@ -189,21 +191,55 @@
 // Calls in tests do not count. The list leaves out a function that only moved, one that the code also uses without a
 // call, such as a callback, and those in generated files. The code must compile. After the list, jig once names each
 // file that go does not build on this system.
+//
+// # Release
+//
+// jig release takes the last commit of main to a release that is out and tried. You choose the version, and write the
+// notes in a file:
+//
+//	$ go tool jig release v0.5.0 notes.md
+//	jig: v0.5.0 is out, and try-release passed. See https://github.com/ada/shop/releases/tag/v0.5.0
+//
+// It does these steps on your machine, so git's hooks run:
+//
+//  1. It pushes main to the remote origin.
+//  2. It waits until each workflow on GitHub that this push starts has passed. It reads from their files which do.
+//  3. It pushes an annotated tag that holds the notes. The config of git says whether git signs it.
+//  4. It creates the release on GitHub with gh, with the same notes.
+//  5. It runs the mise task try-release with the version, as in mise run try-release v0.5.0. The task has to fail if
+//     the published version does not work.
+//
+// Where a step fails, it says why and what to do, and exits with 1. The same command then goes on from there: it looks
+// at what is on the remote and on GitHub, and does only what is missing. It always runs try-release.
+//
+// Before the first step, it checks all that it can: the branch, changes that are not committed, commits that main
+// lacks, the version, the notes and the login of gh. It never moves or deletes a tag or a release that is out. If the
+// push of a new tag fails, it deletes the tag in the clone, so that the tag can go on the commit that fixes the cause.
+//
+// A project without a workflow or without try-release gets its release too, and the output says what it went without.
+// If workflows start only for some paths, and none starts within 5 minutes, there is no CI to wait for either.
+//
+// Since jig release creates the release on GitHub, no workflow of the project may do so. One that adds files to it can
+// start on the event release.
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"syscall"
 
 	"github.com/fwilkerson/jig/internal/once"
 	"github.com/fwilkerson/jig/internal/order"
 	"github.com/fwilkerson/jig/internal/prose"
+	"github.com/fwilkerson/jig/internal/release"
 	"github.com/fwilkerson/jig/internal/setup"
 )
 
@@ -225,15 +261,16 @@ func main() {
 		exit(setup.Test(args, os.Stdout, os.Stderr, style()))
 	}
 
-	// Only sort takes a flag. Only sort and fix take names, and once takes one.
+	// Only sort takes a flag.
 	list := false
 	if command == "sort" {
 		flags.BoolVar(&list, "l", false, "")
 	}
 
 	_ = flags.Parse(args)
-	if command == "once" && flags.NArg() != 1 ||
-		flags.NArg() > 0 && command != "sort" && command != "fix" && command != "once" {
+
+	takes := map[string]int{"once": 1, "release": 2}
+	if command != "sort" && command != "fix" && flags.NArg() != takes[command] {
 		command = ""
 	}
 
@@ -253,6 +290,11 @@ func main() {
 	case "once":
 		// /legible passes on the first word that it was given, and kiln puts a comma and a sentence after the range.
 		err = listCalledOnce(strings.TrimSuffix(flags.Arg(0), ","))
+	case "release":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		err = release.Run(ctx, flags.Arg(0), flags.Arg(1), os.Stdout, style())
+
+		stop()
 	case "hook":
 		err = setup.Hook(os.Stdout)
 	default:
@@ -272,6 +314,8 @@ const usage = `usage: go tool jig <command>
   sort [-l] [path ...] put the declarations of each Go file in order; with -l, only list the files that are not
   strings              list each message that the program shows, and the capture that shows it
   once <range|dir>     list each private function with one caller that a change touches, or that a package has
+  release <version> <notes file>
+                       release the last commit of main on GitHub, or go on where that stopped
   hook                 fix and check the staged files; git runs it before each commit
 
 go doc github.com/fwilkerson/jig says more.

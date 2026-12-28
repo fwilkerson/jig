@@ -32,8 +32,8 @@ delete one that the code now holds or that no longer matters. This is no log, an
   code goes into jig, which is public. (2026-12-28)
 - kiln's coordinator installs a new kiln only while no project has a job open. Say when jig has none, and start none
   until it is installed. Then run `kiln init`, commit what it wrote, and restart the board. (2026-12-28)
-- To release: push main, wait for CI, push an annotated tag with notes, and run `gh release create --verify-tag`. Try
-  the published version in a scratch repository, and tell kiln's coordinator. (2026-12-27)
+- To release, write the notes in a file outside of git, and run `go tool jig release <version> <file>` on main. Then
+  tell kiln's coordinator. (2026-12-28)
 - Give a spec whose build tries things with paid sessions a limit in dollars. One without cost $45. (2026-12-28)
 - Before you change the text of `/legible`, try it beside the present one on tests 1 to 4 of its spec, which
   `git show cd53ca0~1:.kiln/specs/code-smells.md` prints. One round costs about $4 for each text. (2026-12-28)

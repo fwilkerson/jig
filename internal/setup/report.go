@@ -11,13 +11,32 @@ import (
 	"time"
 )
 
-// Style says for whom [Check] and [Test] print. The zero Style is for an agent, which reads as little as it can: one
-// line if all is well, or else only what failed.
+// Style says for whom a command such as [Check] prints. The zero Style is for an agent, which reads as little as it
+// can: one line if all is well, or else only what failed.
 type Style struct {
 	// Person has a line for each check as it ends, and groups the problems by check.
 	Person bool
 	// Color adds colour to what a person reads.
 	Color bool
+}
+
+// Problems shows a person what a failed check or step printed, below its name.
+func (s Style) Problems(name, printed string) string {
+	text := place.ReplaceAllString(printed, "$1"+s.paint(cyan, "$2"))
+	text = regexp.MustCompile(`(?m)^(.)`).ReplaceAllString(text, "  $1")
+
+	return "\n" + s.paint(bold, name) + "\n" + text
+}
+
+// StatusLine returns the line that tells a person whether a check or a step passed, and how long it took. width is that
+// of the longest name.
+func (s Style) StatusLine(name string, passed bool, took time.Duration, width int) string {
+	mark := s.paint(green, "✓")
+	if !passed {
+		mark = s.paint(red, "✗")
+	}
+
+	return fmt.Sprintf("%s %-*s  %s\n", mark, width, name, s.paint(faint, fmt.Sprintf("%.1fs", took.Seconds())))
 }
 
 // The colours of a terminal, by the number in its escape code.
@@ -57,24 +76,6 @@ func (s Style) paint(color int, text string) string {
 	return fmt.Sprintf("\x1b[%dm%s\x1b[0m", color, text)
 }
 
-// problems shows what a failed check printed, below its name.
-func (s Style) problems(r result) string {
-	text := place.ReplaceAllString(string(r.printed), "$1"+s.paint(cyan, "$2"))
-	text = regexp.MustCompile(`(?m)^(.)`).ReplaceAllString(text, "  $1")
-
-	return "\n" + s.paint(bold, r.name) + "\n" + text
-}
-
-// statusLine returns the line that says whether a check passed and how long it took. width is that of the longest name.
-func (s Style) statusLine(r result, width int) string {
-	mark := s.paint(green, "✓")
-	if !r.passed {
-		mark = s.paint(red, "✗")
-	}
-
-	return fmt.Sprintf("%s %-*s  %s\n", mark, width, r.name, s.paint(faint, fmt.Sprintf("%.1fs", r.took.Seconds())))
-}
-
 // report runs checks and prints how they went, in style. What jig itself has to say of a failure goes to stderr.
 func (p project) report(checks []check, stderr io.Writer, style Style) error {
 	width := 0
@@ -84,7 +85,7 @@ func (p project) report(checks []check, stderr io.Writer, style Style) error {
 
 	results := p.runTogether(checks, func(r result) {
 		if style.Person {
-			p.printf("%s", style.statusLine(r, width))
+			p.printf("%s", style.StatusLine(r.name, r.passed, r.took, width))
 		}
 	})
 
@@ -101,7 +102,7 @@ func (p project) report(checks []check, stderr io.Writer, style Style) error {
 		}
 
 		if style.Person {
-			p.printf("%s", style.problems(r))
+			p.printf("%s", style.Problems(r.name, string(r.printed)))
 		} else {
 			p.printf("%s", r.printed)
 		}

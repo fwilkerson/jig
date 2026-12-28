@@ -27,6 +27,8 @@ Each runs against a repository of its own, with a bare repository as its remote 
   try failed, and someone ended the command while CI ran.
 - **When**: someone puts right what was wrong, and runs the same command again.
 - **Then**: the first run said which step failed, why, and what to do. The second does only what is left.
+- **And**: this also holds where a commit puts it right. So if the push of the tag fails, the command deletes the tag
+  that it just made in the clone, and which nobody else has seen. The next run tags the new commit.
 
 ### 3. What it refuses
 
@@ -41,15 +43,15 @@ Each runs against a repository of its own, with a bare repository as its remote 
 - **Given**: a release that is out, and a try that fails.
 - **When**: the command ends.
 - **Then**: it exits with 1, shows what the try printed, and says that the version is out and needs a next one. It never
-  moves or deletes a tag or a release.
+  moves or deletes a tag or a release that is out.
 
 ## Constraints
 
 - **It keeps no state of its own.** It looks at what exists, on the remote and on GitHub, and does what is missing.
 - **It runs on the developer's machine, not in GitHub Actions.** kiln tries its journeys in a hook on the push of the
   tag, which only a push from there runs. So the hooks run, and what they print is shown if they refuse the push.
-- The task of the project that tries a release is a mise task with a fixed name, which gets the version. Choose the
-  name, and say it in the docs. A project without one gets a release that was not tried, and the output says so.
+- The task of the project that tries a release is the mise task `try-release`, which gets the version. The docs say so.
+  A project without one gets a release that was not tried, and the output says so.
 - jig gets such a task: in a scratch project, the published version runs `jig init`, puts a file in order, and passes
   `jig check`. Write it in Go, not in shell.
 - A project without a workflow for the commit has no CI to wait for, and the output says so. Tell that from a workflow
