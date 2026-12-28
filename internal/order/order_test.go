@@ -7,107 +7,6 @@ import (
 	"testing"
 )
 
-const sample = `package cart
-
-import "errors"
-
-const maxLines = 50 // constants and variables, in the order they were written
-
-var errFull = errors.New("the cart is full")
-
-// Cart holds lines.
-type Cart struct{ lines []Line }
-
-type Line struct{ price int }
-
-type state int
-
-const ( // the constants of a type stay under it
-	open state = iota
-	paid
-)
-
-// NewCart is a constructor.
-func NewCart() *Cart { return &Cart{} }
-
-// Add is a public method.
-func (c *Cart) Add(l Line) error { return errFull }
-
-func (c *Cart) Total() int {
-	// A comment inside a body stays there.
-	return len(c.lines)
-}
-
-// price is a private method.
-func (c *Cart) price(l Line) int { return l.price } // It ignores c.
-
-// Checkout is a public function.
-func Checkout(c *Cart) error { return nil }
-
-func Refund(c *Cart) error { return nil }
-
-/*
-parse is a private function.
-*/
-func parse(s string) (Line, error) { return Line{}, nil }
-
-func round(n int) int { return n }
-`
-
-const shuffled = `package cart
-
-import "errors"
-
-func round(n int) int { return n }
-
-/*
-parse is a private function.
-*/
-func parse(s string) (Line, error) { return Line{}, nil }
-
-// Checkout is a public function.
-func Checkout(c *Cart) error { return nil }
-
-const ( // the constants of a type stay under it
-	open state = iota
-	paid
-)
-
-const maxLines = 50 // constants and variables, in the order they were written
-
-// price is a private method.
-func (c *Cart) price(l Line) int { return l.price } // It ignores c.
-
-func (c *Cart) Total() int {
-	// A comment inside a body stays there.
-	return len(c.lines)
-}
-
-type state int
-
-type Line struct{ price int }
-
-func Refund(c *Cart) error { return nil }
-
-// Add is a public method.
-func (c *Cart) Add(l Line) error { return errFull }
-
-// Cart holds lines.
-type Cart struct{ lines []Line }
-
-var errFull = errors.New("the cart is full")
-
-// NewCart is a constructor.
-func NewCart() *Cart { return &Cart{} }
-`
-
-type orderCase struct {
-	path    string // p.go if empty
-	src     string
-	want    string   // src if empty
-	problem *Problem // nil if src is in order
-}
-
 func TestSort(t *testing.T) {
 	testSort(t, map[string]orderCase{
 		"a file of each kind of declaration, with doc comments": {
@@ -145,32 +44,36 @@ func _() {}
 `,
 			problem: fixed(5, "var _", "func _"),
 		},
-		"init and main come right after the types of a main package": {
+		"init and main stand between the halves of a main package": {
 			src: `package main
 
-func A() {}
+func a() {}
+
+type t int
 
 func main() {}
 
-func init() { A() }
+func init() { a() }
 
-type t int
+func A() {}
 
 func init() {}
 `,
 			want: `package main
 
-type t int
+func A() {}
 
-func init() { A() }
+func init() { a() }
 
 func init() {}
 
 func main() {}
 
-func A() {}
+type t int
+
+func a() {}
 `,
-			problem: fixed(5, "main", "A"),
+			problem: fixed(5, "t", "a"),
 		},
 		"init is a private function of any other package": {
 			src: `package p
@@ -222,18 +125,18 @@ import "testing"
 
 // These tests need no network.
 
+func TestA(t *testing.T) {}
+
+func TestB(t *testing.T) {}
+
+func Testing() {}
+
 // want is a sum.
 var want = 1
 
 type fake struct{}
 
-func TestA(t *testing.T) {}
-
-func TestB(t *testing.T) {}
-
 func (f fake) Get() {}
-
-func Testing() {}
 
 func assert() {}
 
@@ -347,6 +250,29 @@ type b int
 `,
 			problem: fixed(5, "a", "b"),
 		},
+		"a private type with a public constant is public, but its methods are not": {
+			src: `package p
+
+func (s state) String() string { return "" }
+
+type T struct{}
+
+type state int
+
+const Open state = 1
+`,
+			want: `package p
+
+type state int
+
+const Open state = 1
+
+type T struct{}
+
+func (s state) String() string { return "" }
+`,
+			problem: fixed(5, "T", "state.String"),
+		},
 		"methods group by type, even a type of another file": {
 			src: `package p
 
@@ -360,11 +286,11 @@ func (m *M[K, V]) C() {}
 
 func (m *M[K, V]) C() {}
 
-func (m *M[K, V]) b() {}
-
 func (z Z) A() {}
+
+func (m *M[K, V]) b() {}
 `,
-			problem: fixed(5, "M.b", "Z.A"),
+			problem: fixed(7, "M.C", "Z.A"),
 		},
 		"a constructor returns a type of the file": {
 			src: `package p
@@ -429,6 +355,159 @@ func long() {} // one
 			problem: fixed(4, "b", "long"),
 		},
 	})
+}
+
+const sample = `package cart
+
+import "errors"
+
+var (
+	errEmpty = errors.New("the cart is empty")
+	ErrFull  = errors.New("the cart is full") // One public name makes the block public.
+)
+
+// MaxLines is public, so it goes above what is private.
+const MaxLines = 50
+
+type State int
+
+const ( // The constants of a type stay under it, the private ones too.
+	Open State = iota
+	paid
+)
+
+const lost State = -1
+
+// Cart holds lines.
+type Cart struct{ lines []line }
+
+// NewCart is a constructor.
+func NewCart() *Cart { return &Cart{} }
+
+// Add is a public method.
+func (c *Cart) Add(l line) error { return ErrFull }
+
+func (c *Cart) Total() int {
+	// A comment inside a body stays there.
+	return len(c.lines)
+}
+
+func (s State) String() string { return "" }
+
+// Checkout is a public function.
+func Checkout(c *Cart) error { return nil }
+
+// NewLine returns a private type, but other packages can call it.
+func NewLine() line { return line{} }
+
+var zero = line{}
+
+const half = 2 // It stays below zero, as it was written.
+
+type kind int
+
+const gift kind = 1
+
+type line struct{ price int }
+
+// price is a private method.
+func (c *Cart) price(l line) int { return l.price } // It ignores c.
+
+func (s State) final() bool { return s == paid }
+
+// String is a method of a private type.
+func (l line) String() string { return "" }
+
+func (l line) double() line { return l }
+
+func init() { _ = zero }
+
+/*
+parse is a private function.
+*/
+func parse(s string) (line, error) { return line{}, nil }
+
+func round(n int) int { return n }
+`
+
+const shuffled = `package cart
+
+import "errors"
+
+func round(n int) int { return n }
+
+/*
+parse is a private function.
+*/
+func parse(s string) (line, error) { return line{}, nil }
+
+func (l line) double() line { return l }
+
+// Checkout is a public function.
+func Checkout(c *Cart) error { return nil }
+
+var zero = line{}
+
+const gift kind = 1
+
+const ( // The constants of a type stay under it, the private ones too.
+	Open State = iota
+	paid
+)
+
+const lost State = -1
+
+// price is a private method.
+func (c *Cart) price(l line) int { return l.price } // It ignores c.
+
+var (
+	errEmpty = errors.New("the cart is empty")
+	ErrFull  = errors.New("the cart is full") // One public name makes the block public.
+)
+
+type line struct{ price int }
+
+func (s State) final() bool { return s == paid }
+
+func init() { _ = zero }
+
+func (c *Cart) Total() int {
+	// A comment inside a body stays there.
+	return len(c.lines)
+}
+
+const half = 2 // It stays below zero, as it was written.
+
+func (s State) String() string { return "" }
+
+// NewLine returns a private type, but other packages can call it.
+func NewLine() line { return line{} }
+
+type State int
+
+// Add is a public method.
+func (c *Cart) Add(l line) error { return ErrFull }
+
+// MaxLines is public, so it goes above what is private.
+const MaxLines = 50
+
+// Cart holds lines.
+type Cart struct{ lines []line }
+
+// String is a method of a private type.
+func (l line) String() string { return "" }
+
+// NewCart is a constructor.
+func NewCart() *Cart { return &Cart{} }
+
+type kind int
+`
+
+type orderCase struct {
+	path    string // p.go if empty
+	src     string
+	want    string   // src if empty
+	problem *Problem // nil if src is in order
 }
 
 func fixed(line int, name, below string) *Problem {

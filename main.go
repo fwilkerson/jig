@@ -85,19 +85,37 @@
 //
 // # Order of declarations
 //
-// Names sort as plain strings, so URL comes before Update.
+// A file shows first what other packages can use, and below it how that works. Names sort as plain strings, so URL
+// comes before Update. The public half holds:
 //
 //  1. Constants and variables, as they were written.
-//  2. Types, by name. Under each type go its constants: a const block whose first line names the type.
-//  3. In a main package, each init as they were written, then main.
+//  2. Enums, by name. An enum is a type with constants, which go right below it: a const block whose first line names
+//     the type.
+//  3. Other types, by name.
 //  4. In a test file, the functions that go test runs, by name.
-//  5. Constructors and methods, grouped by the name of their type. In a group, the constructors come first, then the
-//     public methods, then the private ones, each by name.
-//  6. Public functions, by name.
-//  7. Private functions, by name. In a package other than main, init is one of them.
+//  5. The constructors and public methods of public types, grouped by the name of their type. In a group, the
+//     constructors come first. Each kind sorts by name.
+//  6. Other public functions, by name.
 //
-// A constructor is a function whose name starts with New, such as NewCart. Its first result is a type of the same
-// file, such as Cart or *Cart.
+// In a main package, each init comes next, as they were written, then main. The private half holds:
+//
+//  1. Constants and variables, as they were written.
+//  2. Enums, by name.
+//  3. Other types, by name.
+//  4. Methods, grouped by the name of their type: the private methods of a public type, and all methods of a private
+//     one.
+//  5. Functions, by name. In a package other than main, init is one of them.
+//
+// A block of constants, variables or types is public if any of its names is. An enum is public if its type is, or any
+// of its constants.
+//
+// A constructor is a function whose name starts with New, such as NewCart. Its first result is a public type of the
+// same file, such as Cart or *Cart.
+//
+// To move a variable can change when Go sets it. Go sets package variables that do not depend on each other as they are
+// written, so a public one is now set before a private one that stood above it. That matters only where setting one has
+// an effect that another sees, such as var id = next() where next counts its calls. Put such variables in one var
+// block, which keeps its order.
 //
 // A comment right above a declaration, or on its last line, moves with it. A comment above the first declaration stays
 // at the top of the file if a blank line follows it.
@@ -172,20 +190,6 @@ import (
 	"github.com/fwilkerson/jig/internal/setup"
 )
 
-const usage = `usage: go tool jig <command>
-
-  init                 set this repository up, or bring it up to date after an upgrade of jig
-  check                check the whole repository, and change nothing
-  fix [file ...]       fix what a tool can in the files you name, or in all
-  test [argument ...]  run the tests alone, as check does; it takes what go test takes, such as a package
-  sort [-l] [path ...] put the declarations of each Go file in order; with -l, only list the files that are not
-  strings              list each message that the program shows, and the capture that shows it
-  once <range|dir>     list each private function with one caller that a change touches, or that a package has
-  hook                 fix and check the staged files; git runs it before each commit
-
-go doc github.com/fwilkerson/jig says more.
-`
-
 func main() {
 	log.SetFlags(0)
 	log.SetPrefix("jig: ")
@@ -241,6 +245,20 @@ func main() {
 
 	exit(err)
 }
+
+const usage = `usage: go tool jig <command>
+
+  init                 set this repository up, or bring it up to date after an upgrade of jig
+  check                check the whole repository, and change nothing
+  fix [file ...]       fix what a tool can in the files you name, or in all
+  test [argument ...]  run the tests alone, as check does; it takes what go test takes, such as a package
+  sort [-l] [path ...] put the declarations of each Go file in order; with -l, only list the files that are not
+  strings              list each message that the program shows, and the capture that shows it
+  once <range|dir>     list each private function with one caller that a change touches, or that a package has
+  hook                 fix and check the staged files; git runs it before each commit
+
+go doc github.com/fwilkerson/jig says more.
+`
 
 // exit ends the program with the status that err asks for.
 func exit(err error) {

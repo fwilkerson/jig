@@ -13,154 +13,11 @@ import (
 	"unicode/utf8"
 )
 
-const (
-	outOfOrder  = "%s is out of order: it goes above %s. Run go tool jig sort to fix the order."
-	standsAlone = "the file is out of order, and this comment stands alone, so jig cannot tell which declaration " +
-		"it belongs to. Join the comment to a declaration or delete it, then run go tool jig sort."
-)
-
 // Problem says why a file is out of order. Fixed is true if [Sort] returned the file in order.
 type Problem struct {
 	Line  int
 	Msg   string
 	Fixed bool
-}
-
-type declaration struct {
-	decl       ast.Decl
-	place      place
-	start, end token.Pos // From the doc comment through a trailing comment, like this one.
-	cluster    int       // The same number for declarations written with no blank line between them.
-}
-
-type file struct {
-	*ast.File
-	fset *token.FileSet
-	path string
-}
-
-// The parts of a type, from top to bottom.
-type part int
-
-const (
-	definition     part = iota // type state int
-	constants                  // const open state = iota
-	constructors               // func NewCart() *Cart
-	publicMethods              // func (c *Cart) Add(l Line)
-	privateMethods             // func (c *Cart) price(l Line) int
-)
-
-type place struct {
-	section  section
-	typeName string
-	part     part
-	name     string
-}
-
-// The sections of a file, from top to bottom.
-type section int
-
-const (
-	values       section = iota // Variables and constants, except the constants of a type in this file.
-	types                       // Each type, then its constants.
-	mains                       // In a main package: init, then main.
-	tests                       // In a test file: the functions that go test runs.
-	methods                     // Each type's constructors, then its public methods, then its private ones.
-	publicFuncs                 // Every other public function.
-	privateFuncs                // Every other private function.
-)
-
-func (f *file) declarations() []declaration {
-	blockOf := f.typeBlocks()
-
-	var decls []declaration
-
-	for _, decl := range f.Decls {
-		d := declaration{decl: decl, start: decl.Pos(), end: decl.End()}
-
-		var doc *ast.CommentGroup
-
-		switch decl := decl.(type) {
-		case *ast.FuncDecl:
-			doc, d.place = decl.Doc, f.funcPlace(decl, blockOf)
-		case *ast.GenDecl:
-			if decl.Tok == token.IMPORT {
-				continue
-			}
-
-			doc, d.place = decl.Doc, blockPlace(decl, blockOf)
-		}
-
-		if doc != nil {
-			d.start = doc.Pos()
-		}
-
-		for _, c := range f.Comments {
-			if c.Pos() >= decl.End() && f.line(c.Pos()) == f.line(decl.End()) {
-				d.end = c.End()
-			}
-		}
-
-		decls = append(decls, d)
-	}
-
-	return decls
-}
-
-func (f *file) funcPlace(fn *ast.FuncDecl, blockOf map[string]string) place {
-	name, result := fn.Name.Name, firstTypeName(fn.Type.Results)
-
-	_, resultInFile := blockOf[result]
-	switch {
-	case fn.Recv != nil && fn.Name.IsExported():
-		return place{methods, firstTypeName(fn.Recv), publicMethods, name}
-	case fn.Recv != nil:
-		return place{methods, firstTypeName(fn.Recv), privateMethods, name}
-	case f.Name.Name == "main" && slices.Contains([]string{"init", "main"}, name):
-		return place{section: mains, name: name}
-	case strings.HasSuffix(f.path, "_test.go") && runsAsTest(name):
-		return place{section: tests, name: name}
-	case strings.HasPrefix(name, "New") && resultInFile:
-		return place{methods, result, constructors, name}
-	case fn.Name.IsExported():
-		return place{section: publicFuncs, name: name}
-	}
-
-	return place{section: privateFuncs, name: name}
-}
-
-// PositionFor ignores //line directives, which would give a line that is not in the file.
-func (f *file) line(p token.Pos) int { return f.fset.PositionFor(p, false).Line }
-
-func (f *file) loneComment(decls []declaration) *ast.CommentGroup {
-	for _, c := range f.Comments {
-		if c.Pos() < decls[0].start {
-			continue // A comment under the imports stays there.
-		}
-
-		attached := func(d declaration) bool { return d.start <= c.Pos() && c.Pos() < d.end }
-		if !slices.ContainsFunc(decls, attached) {
-			return c
-		}
-	}
-
-	return nil
-}
-
-// A block such as type ( a; b ) sorts by its first name, a. So typeBlocks maps b to a, which puts the constants of b
-// right below the block.
-func (f *file) typeBlocks() map[string]string {
-	blockOf := map[string]string{}
-
-	for _, decl := range f.Decls {
-		if block, ok := decl.(*ast.GenDecl); ok && block.Tok == token.TYPE {
-			for _, spec := range block.Specs {
-				blockOf[spec.(*ast.TypeSpec).Name.Name] = firstName(block)
-			}
-		}
-	}
-
-	return blockOf
 }
 
 // Sort returns src with its declarations in order, and the problem it found, or nil if src was in order. It returns src
@@ -232,19 +89,191 @@ func Sort(path string, src []byte) ([]byte, *Problem, error) {
 	return sorted, problem, err
 }
 
-func blockPlace(block *ast.GenDecl, blockOf map[string]string) place {
-	if block.Tok == token.TYPE {
-		return place{section: types, typeName: firstName(block)}
-	}
+const (
+	outOfOrder  = "%s is out of order: it goes above %s. Run go tool jig sort to fix the order."
+	standsAlone = "the file is out of order, and this comment stands alone, so jig cannot tell which declaration " +
+		"it belongs to. Join the comment to a declaration or delete it, then run go tool jig sort."
+)
 
-	if block.Tok == token.CONST && len(block.Specs) > 0 {
-		if t, ok := block.Specs[0].(*ast.ValueSpec).Type.(*ast.Ident); ok && blockOf[t.Name] != "" {
-			return place{section: types, typeName: blockOf[t.Name], part: constants}
-		}
+// The parts of a type within one section, from top to bottom.
+type part int
+
+const (
+	definition   part = iota // type State int
+	constants                // const Open State = iota
+	constructors             // func NewCart() *Cart
+	typeMethods              // func (c *Cart) Add(l Line)
+)
+
+// The sections of a file, from top to bottom.
+type section int
+
+const (
+	publicValues   section = iota // Variables and constants, except the constants of a type in this file.
+	publicEnums                   // Each type that has constants, then those.
+	publicTypes                   // Every other type.
+	tests                         // In a test file: the functions that go test runs.
+	publicMethods                 // Each public type's constructors, then its public methods.
+	publicFuncs                   // Every other public function.
+	mains                         // In a main package: init, then main.
+	privateValues                 // As above.
+	privateEnums                  // As above.
+	privateTypes                  // As above.
+	privateMethods                // Each public type's private methods, and each private type's methods.
+	privateFuncs                  // Every other private function.
+)
+
+type declaration struct {
+	decl       ast.Decl
+	place      place
+	start, end token.Pos // From the doc comment through a trailing comment, like this one.
+	cluster    int       // The same number for declarations written with no blank line between them.
+}
+
+type file struct {
+	*ast.File
+	fset *token.FileSet
+	path string
+}
+
+// Two declarations with the same place stay as they were written.
+type place struct {
+	section  section
+	typeName string
+	part     part
+	name     string
+}
+
+func (f *file) blockPlace(block *ast.GenDecl, blockOf map[string]*ast.GenDecl) place {
+	types, part := block, definition
+	if block.Tok != token.TYPE {
+		types, part = blockOf[constantType(block)], constants
 	}
 
 	// Go sets variables in the order they are written, so sorting them by name could change what the program does.
-	return place{section: values}
+	if types == nil {
+		if isPublic(block) {
+			return place{section: publicValues}
+		}
+
+		return place{section: privateValues}
+	}
+
+	// A type and its constants stay together, so all are public if one is.
+	public, enum := isPublic(types), false
+
+	for _, decl := range f.Decls {
+		if c, ok := decl.(*ast.GenDecl); ok && blockOf[constantType(c)] == types {
+			public, enum = public || isPublic(c), true
+		}
+	}
+
+	// A block such as type ( a; b ) sorts by its first name, a.
+	p := place{typeName: firstName(types), part: part}
+
+	switch {
+	case public && enum:
+		p.section = publicEnums
+	case public:
+		p.section = publicTypes
+	case enum:
+		p.section = privateEnums
+	default:
+		p.section = privateTypes
+	}
+
+	return p
+}
+
+func (f *file) declarations() []declaration {
+	blockOf := f.typeBlocks()
+
+	var decls []declaration
+
+	for _, decl := range f.Decls {
+		d := declaration{decl: decl, start: decl.Pos(), end: decl.End()}
+
+		var doc *ast.CommentGroup
+
+		switch decl := decl.(type) {
+		case *ast.FuncDecl:
+			doc, d.place = decl.Doc, f.funcPlace(decl, blockOf)
+		case *ast.GenDecl:
+			if decl.Tok == token.IMPORT {
+				continue
+			}
+
+			doc, d.place = decl.Doc, f.blockPlace(decl, blockOf)
+		}
+
+		if doc != nil {
+			d.start = doc.Pos()
+		}
+
+		for _, c := range f.Comments {
+			if c.Pos() >= decl.End() && f.line(c.Pos()) == f.line(decl.End()) {
+				d.end = c.End()
+			}
+		}
+
+		decls = append(decls, d)
+	}
+
+	return decls
+}
+
+func (f *file) funcPlace(fn *ast.FuncDecl, blockOf map[string]*ast.GenDecl) place {
+	name, receiver, result := fn.Name.Name, firstTypeName(fn.Recv), firstTypeName(fn.Type.Results)
+
+	switch {
+	case fn.Recv != nil && fn.Name.IsExported() && ast.IsExported(receiver):
+		return place{publicMethods, receiver, typeMethods, name}
+	case fn.Recv != nil:
+		return place{privateMethods, receiver, typeMethods, name}
+	case f.Name.Name == "main" && slices.Contains([]string{"init", "main"}, name):
+		return place{section: mains, name: name}
+	case strings.HasSuffix(f.path, "_test.go") && runsAsTest(name):
+		return place{section: tests, name: name}
+	case strings.HasPrefix(name, "New") && blockOf[result] != nil && ast.IsExported(result):
+		return place{publicMethods, result, constructors, name}
+	case fn.Name.IsExported():
+		return place{section: publicFuncs, name: name}
+	}
+
+	return place{section: privateFuncs, name: name}
+}
+
+// PositionFor ignores //line directives, which would give a line that is not in the file.
+func (f *file) line(p token.Pos) int { return f.fset.PositionFor(p, false).Line }
+
+func (f *file) loneComment(decls []declaration) *ast.CommentGroup {
+	for _, c := range f.Comments {
+		if c.Pos() < decls[0].start {
+			continue // A comment under the imports stays there.
+		}
+
+		attached := func(d declaration) bool { return d.start <= c.Pos() && c.Pos() < d.end }
+		if !slices.ContainsFunc(decls, attached) {
+			return c
+		}
+	}
+
+	return nil
+}
+
+// typeBlocks returns the declaration of each type in the file, by the type's name. In type ( a; b ), a and b share one.
+func (f *file) typeBlocks() map[string]*ast.GenDecl {
+	blockOf := map[string]*ast.GenDecl{}
+
+	for _, decl := range f.Decls {
+		if block, ok := decl.(*ast.GenDecl); ok && block.Tok == token.TYPE {
+			for _, spec := range block.Specs {
+				blockOf[spec.(*ast.TypeSpec).Name.Name] = block
+			}
+		}
+	}
+
+	return blockOf
 }
 
 func comparePlaces(d, e declaration) int {
@@ -252,6 +281,18 @@ func comparePlaces(d, e declaration) int {
 
 	return cmp.Or(cmp.Compare(p.section, q.section), cmp.Compare(p.typeName, q.typeName), cmp.Compare(p.part, q.part),
 		cmp.Compare(p.name, q.name))
+}
+
+// constantType returns "state" for const open state = iota, and for a block that starts so. For any other declaration,
+// it returns an empty string.
+func constantType(block *ast.GenDecl) string {
+	if block.Tok == token.CONST && len(block.Specs) > 0 {
+		if t, ok := block.Specs[0].(*ast.ValueSpec).Type.(*ast.Ident); ok {
+			return t.Name
+		}
+	}
+
+	return ""
 }
 
 // displayName returns what a message calls decl, such as Cart.Add. If decl has no name to go by, its keyword helps the
@@ -314,6 +355,20 @@ func firstTypeName(fields *ast.FieldList) string {
 			return ""
 		}
 	}
+}
+
+// isPublic reports whether another package can use any name that block declares.
+func isPublic(block *ast.GenDecl) bool {
+	return slices.ContainsFunc(block.Specs, func(spec ast.Spec) bool {
+		switch spec := spec.(type) {
+		case *ast.TypeSpec:
+			return spec.Name.IsExported()
+		case *ast.ValueSpec:
+			return slices.ContainsFunc(spec.Names, (*ast.Ident).IsExported)
+		}
+
+		return false
+	})
 }
 
 func parse(path string, src []byte) (*file, error) {

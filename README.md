@@ -12,7 +12,8 @@ jig once      lists each private function with one caller that a change touches
 ```
 
 golangci-lint, rumdl, lefthook and mise do most of the work. jig brings one config for them, and adds the order of
-declarations and the list of messages, which none of them has. `go doc github.com/fwilkerson/jig` is its contract.
+declarations and the list of messages, which none of them has. That order puts what other packages can use at the top of
+a file, and how it works below. `go doc github.com/fwilkerson/jig` states it, and is jig's contract.
 
 ## Set a project up
 
