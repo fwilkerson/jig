@@ -23,8 +23,8 @@ type testArgs struct {
 	fuzz    bool
 	// showsPassed says that go shows what the tests of a package print where they pass too.
 	showsPassed bool
-	// packages says that the arguments name packages. If not, go tests the one of the working directory.
-	packages bool
+	// namesPackages says that the arguments name packages. If not, go tests the one of the working directory.
+	namesPackages bool
 	// filesDir is the directory of the Go files that the arguments name in place of a package, or else empty.
 	filesDir string
 }
@@ -54,7 +54,7 @@ func readTestArgs(args []string) testArgs {
 				continue
 			}
 
-			wasNamed, inNames, a.packages = true, true, true
+			wasNamed, inNames, a.namesPackages = true, true, true
 			if strings.HasSuffix(arg, ".go") {
 				a.filesDir = filepath.Dir(arg)
 			}
@@ -100,7 +100,7 @@ func readTestArgs(args []string) testArgs {
 		}
 	}
 
-	a.showsPassed = a.showsPassed || a.verbose || !a.packages
+	a.showsPassed = a.showsPassed || a.verbose || !a.namesPackages
 
 	return a
 }

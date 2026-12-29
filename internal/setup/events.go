@@ -46,8 +46,8 @@ type testEvents struct {
 	stderr     io.Writer        // for what go prints there without -json
 	line       []byte           // the start of the next event
 	packages   []*testedPackage // those that jig has not printed to the end, in the order in which go prints them
-	hasStarted bool
-	err        error // the first that kept jig from writing a capture
+	hasStarted bool             // whether go told of any package
+	err        error            // the first that kept jig from writing a capture
 }
 
 // testedPackage is a package whose tests run or have run.
@@ -89,12 +89,14 @@ func (e *testEvents) end(passes bool) {
 	}
 
 	for _, pkg := range e.packages {
-		e.endPackage(pkg, false)
+		if !pkg.ended {
+			e.endPackage(pkg, false)
+		}
 	}
 
 	e.print()
 
-	if !passes && e.hasStarted && e.args.packages && !e.args.json && !e.args.fuzz {
+	if !passes && e.hasStarted && e.args.namesPackages && !e.args.json && !e.args.fuzz {
 		e.printf("FAIL\n") // which go prints below the packages, but for -json
 	}
 }
@@ -106,8 +108,21 @@ func (e *testEvents) endPackage(pkg *testedPackage, passed bool) {
 	if err := e.writeCaptures(pkg.reports); err != nil && e.err == nil {
 		e.err = err
 	}
+}
 
-	pkg.reports.Captures = nil
+// findOrAdd returns the package of that import path, and adds it where go tells of it for the first time.
+func (e *testEvents) findOrAdd(path string) *testedPackage {
+	for _, pkg := range e.packages {
+		if pkg.reports.Package == path {
+			return pkg
+		}
+	}
+
+	pkg := &testedPackage{reports: prose.Reports{Package: path}}
+	e.packages = append(e.packages, pkg)
+	e.hasStarted = true
+
+	return pkg
 }
 
 // packageDir returns the directory of a package of the module from its root, or false for any other package.
@@ -175,7 +190,7 @@ func (e *testEvents) read(line []byte) {
 		return
 	}
 
-	pkg := e.started(ev.Package)
+	pkg := e.findOrAdd(ev.Package)
 
 	switch {
 	case ev.Action == "output" && e.args.json:
@@ -190,7 +205,7 @@ func (e *testEvents) read(line []byte) {
 			line = append(line, '\n')
 		}
 	case ev.Action == "output":
-		pkg.output(ev, e.args.verbose)
+		pkg.addOutput(ev, e.args.verbose)
 	case ev.Test == "" && slices.Contains([]string{"pass", "fail", "skip"}, ev.Action):
 		e.endPackage(pkg, ev.Action != "fail")
 	}
@@ -200,21 +215,6 @@ func (e *testEvents) read(line []byte) {
 	}
 
 	e.print()
-}
-
-// started returns the package of that path, which is new where go tells of it for the first time.
-func (e *testEvents) started(path string) *testedPackage {
-	for _, pkg := range e.packages {
-		if pkg.reports.Package == path {
-			return pkg
-		}
-	}
-
-	pkg := &testedPackage{reports: prose.Reports{Package: path}}
-	e.packages = append(e.packages, pkg)
-	e.hasStarted = true
-
-	return pkg
 }
 
 func (e *testEvents) writeCaptures(reports prose.Reports) error {
@@ -236,8 +236,8 @@ func (e *testEvents) writeCaptures(reports prose.Reports) error {
 	return nil
 }
 
-// output takes what the tests print.
-func (p *testedPackage) output(ev event, verbose bool) {
+// addOutput adds what ev printed to p.printed once its line is whole, without the reports in it.
+func (p *testedPackage) addOutput(ev event, verbose bool) {
 	// go test -json leaves out the line that go test -v prints where another test goes on.
 	if verbose && ev.OutputType != "frame" && ev.Test != "" && ev.Test != p.test && p.line == "" {
 		p.printed.WriteString("=== NAME  " + ev.Test + "\n")

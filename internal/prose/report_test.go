@@ -27,13 +27,13 @@ func TestReports(t *testing.T) {
 	}
 
 	reports := Reports{Package: "example.com/shop/cart"}
-	rest := reports.Cut("no newline" + lines[0])
+	rest := reports.Cut("  no newline" + lines[0])
 
 	for _, line := range append(lines[1:], "PASS\n") {
 		rest += reports.Cut(line)
 	}
 
-	if want := "no newlinePASS\n"; rest != want {
+	if want := "  no newlinePASS\n"; rest != want {
 		t.Errorf("the tests also print %q, want %q", rest, want)
 	}
 

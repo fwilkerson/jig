@@ -28,8 +28,9 @@ type Reports struct {
 	parts map[string][]string // by the id of the report
 }
 
-// Cut takes a line of [Report] out of line, a whole line that the tests printed. It returns the rest, which is what the
-// tests would print without the report.
+// Cut removes a line of [Report] from the end of line, a whole line that the tests printed, and returns the rest, which
+// is what the tests would print without it. Once it has seen each line of a report of r.Package, r.Captures holds the
+// capture.
 func (r *Reports) Cut(line string) string {
 	found := reportLine.FindStringSubmatchIndex(line)
 	if found == nil {
@@ -39,8 +40,12 @@ func (r *Reports) Cut(line string) string {
 	group := func(n int) string { return line[found[2*n]:found[2*n+1]] }
 	r.add(group(1), group(2), group(3), group(4))
 
-	// Where a test prints the output of another one, as with t.Log, spaces may stand before the report.
-	return strings.TrimLeft(line[:found[0]], " \t")
+	rest := line[:found[0]]
+	if strings.TrimSpace(rest) == "" {
+		return "" // a test that prints the output of another one, as with t.Log, indents the report
+	}
+
+	return rest
 }
 
 // Report returns the lines with which a test tells jig its capture. pkg is the import path of its package, test its
@@ -74,7 +79,7 @@ func (r *Reports) add(id, part, of, text string) {
 	}
 
 	if part == "1" {
-		delete(r.parts, id) // what a process left that ended within its report
+		delete(r.parts, id) // drop a report that was never finished
 	}
 
 	r.parts[id] = append(r.parts[id], text)

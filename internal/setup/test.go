@@ -90,9 +90,9 @@ func (p project) test(dir string, args []string, hidesPass bool, stderr io.Write
 		project: p, module: modfile.ModulePath(mod), args: readTestArgs(args), hidesPass: hidesPass, stderr: stderr,
 	}
 
-	flags := []string{"test", "-trimpath", "-json", "-v=false"}
-	if events.args.json {
-		flags = flags[:2] // the user reads the events, and those of a test that runs with -v
+	flags := []string{"test", "-trimpath"}
+	if !events.args.json { // whoever passes -json reads the events, and go then runs the tests as with -v
+		flags = append(flags, "-json", "-v=false")
 	}
 
 	env = append(env, prose.ReportVariable+"="+events.module)

@@ -108,8 +108,8 @@ func report(t testing.TB) {
 	delete(shown.states, t)
 	shown.Unlock()
 
-	// go tells results with and without the variable apart only where a test reads it. What this returns does not
-	// matter.
+	// go keeps a result apart by the variables that are read while the tests run, and module is set before that. So
+	// read the variable here too, though it is unset by now.
 	_ = os.Getenv(prose.ReportVariable)
 
 	pkg := packageTested()
