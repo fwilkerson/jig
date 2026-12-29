@@ -24,8 +24,8 @@ import (
 
 // Init writes what jig shares to the repository that the working directory is in, and prints what it wrote and what is
 // left to do. version is the version of jig that go.mod should require. If it is empty, go.mod keeps the one it has, or
-// gets the one that go get picks. jigMise is the content of jig's own mise.toml, which
-// sets the versions of the tools.
+// gets the one that go get picks. jigMise is the content of jig's own mise.toml, which sets the
+// versions of the tools.
 func Init(version, jigMise string, out io.Writer) error {
 	p, err := open(out)
 	if err != nil {
