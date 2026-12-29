@@ -1,4 +1,11 @@
 {
   "gate": ["MISE_CEILING_PATHS=\"$(dirname \"$PWD\")\" mise run check"],
-  "review": ["/legible", "/code-review medium"]
+  "review": ["/legible", "/code-review medium"],
+  "coordinator": {
+    "allow": [
+      "Push main to origin, without force",
+      "Release jig when you judge it right, with `go tool jig release <version> <notes file>` on main or in a clean clone of it",
+      "Accept a job's work with `kiln accept <job>`, where I settled that work with you and you have read the diff. Any change to the text of `/legible` is mine to accept"
+    ]
+  }
 }
