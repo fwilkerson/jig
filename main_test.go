@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -575,6 +576,12 @@ const (
 		"\tfor _, i := range items {\n\t\tsum += i\n\t}\n\n\treturn sum\n}\n"
 )
 
+// miseLock is this project's lock file. With it, mise has nothing to look up on the network. It is embedded, since go
+// would run these tests again in each other checkout if they opened it.
+//
+//go:embed .config/mise/mise.lock
+var miseLock string
+
 // repo is a git repository in a temporary directory, with a Go program that names this checkout as its jig.
 type repo struct {
 	*testing.T
@@ -690,13 +697,7 @@ func newRepo(t *testing.T) repo {
 	}}
 	r.write("go.mod", "module example.com/shop\n\ngo 1.27.5\n\nreplace github.com/fwilkerson/jig => "+jig+"\n")
 
-	// With this project's lock file, mise has nothing to look up on the network.
-	lock, err := os.ReadFile(".config/mise/mise.lock")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	r.write(".config/mise/mise.lock", string(lock))
+	r.write(".config/mise/mise.lock", miseLock)
 	r.git("init", "-q")
 	r.git("config", "user.name", "Ada")
 	r.git("config", "user.email", "ada@example.com")
