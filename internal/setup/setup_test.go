@@ -43,7 +43,7 @@ func TestLegible(t *testing.T) {
 
 			var out strings.Builder
 
-			p := project{root: t.TempDir(), out: &out}
+			p := project{root: t.TempDir(), out: &out, jigMise: jigMise}
 			if _, err := p.output("git", "init", "--quiet"); err != nil {
 				t.Fatal(err)
 			}
@@ -105,7 +105,7 @@ func TestProjectsOwnLefthookOutputStays(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			p := project{root: t.TempDir()}
+			p := project{root: t.TempDir(), jigMise: jigMise}
 			tc.files["go.mod"] = "module example.com/shop\n\ngo 1.27.2\n"
 
 			for file, text := range tc.files {
@@ -167,3 +167,6 @@ func TestTodoNamesWhatTakesThePlaceOfJigs(t *testing.T) {
 		t.Errorf("jig init says to do\n%s\nwant\n%s", got, want)
 	}
 }
+
+// jigMise has a version of each tool, as jig's own mise.toml has to.
+const jigMise = "golangci-lint = \"1.2.3\"\nlefthook = \"1.2.3\"\nrumdl = \"1.2.3\"\n"

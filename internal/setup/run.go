@@ -23,12 +23,14 @@ import (
 var ErrFound = errors.New("found a problem")
 
 // Check runs each check on the whole project that the working directory is in, and changes nothing. The checks run at
-// the same time.
-func Check(out io.Writer, style Style) error {
+// the same time. jigMise is as in Init.
+func Check(jigMise string, out io.Writer, style Style) error {
 	p, err := openForTools(out)
 	if err != nil {
 		return err
 	}
+
+	p.jigMise = jigMise
 
 	all, err := p.all()
 	if err != nil {

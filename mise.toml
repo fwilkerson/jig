@@ -1,6 +1,14 @@
-# The tasks for work on jig that no other project needs. .config/mise/conf.d/jig.toml holds the others, and the tools.
+# The tools that jig brings to each project, and the tasks for work on jig that no other project needs.
+#
+# This is the one place that sets the versions of these tools. After a change, run go tool jig init, which writes them to
+# .config/mise/conf.d/jig.toml and to both lock files. Go and the other tasks stand in that jig.toml alone.
 #
 # This file holds no template, so that mise loads it without asking whether to trust it.
+
+[tools]
+golangci-lint = "2.16.0"
+lefthook = "2.3.3"
+rumdl = "0.4.2"
 
 [tasks.try-release]
 description = "Try a published version of jig in a new project. jig release runs it with the version"

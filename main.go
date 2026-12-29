@@ -285,6 +285,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"flag"
 	"fmt"
@@ -338,9 +339,9 @@ func main() {
 
 	switch command {
 	case "init":
-		err = setup.Init(version(), os.Stdout)
+		err = setup.Init(version(), miseConfig, os.Stdout)
 	case "check":
-		err = setup.Check(os.Stdout, style())
+		err = setup.Check(miseConfig, os.Stdout, style())
 	case "fix":
 		err = setup.Fix(flags.Args(), os.Stdout)
 	case "sort":
@@ -386,6 +387,11 @@ const usage = `usage: go tool jig <command>
 
 go doc github.com/fwilkerson/jig says more.
 `
+
+// miseConfig sets the version of each tool that jig brings to a project. No package below the root can embed it.
+//
+//go:embed mise.toml
+var miseConfig string
 
 // exit ends the program with the status that err asks for.
 func exit(err error) {

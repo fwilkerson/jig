@@ -6,9 +6,9 @@ min_version = "2026.12.12"
 
 [tools]
 go = "GO_VERSION" # as in go.mod
-golangci-lint = "2.16.0"
-lefthook = "2.3.3"
-rumdl = "0.4.2"
+golangci-lint = "GOLANGCI_LINT_VERSION"
+lefthook = "LEFTHOOK_VERSION"
+rumdl = "RUMDL_VERSION"
 
 [tasks.check]
 description = "Check the whole repository, and change nothing"
