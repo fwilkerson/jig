@@ -14,9 +14,6 @@ import (
 // module that it tests.
 const ReportVariable = "JIG_CAPTURE"
 
-// FilesPackage is what go names the package of a run that names files, such as go test cart_test.go.
-const FilesPackage = "command-line-arguments"
-
 // Reports gathers the captures that the tests of one package reported.
 type Reports struct {
 	// Package is the import path of the package. A test may also print what the tests of another package report, such

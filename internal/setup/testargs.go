@@ -1,7 +1,7 @@
 package setup
 
 import (
-	"path/filepath"
+	"os"
 	"slices"
 	"strings"
 )
@@ -25,8 +25,28 @@ type testArgs struct {
 	showsPassed bool
 	// namesPackages says that the arguments name packages. If not, go tests the one of the working directory.
 	namesPackages bool
-	// filesDir is the directory of the Go files that the arguments name in place of a package, or else empty.
-	filesDir string
+}
+
+// goFlags returns the flags that the project or the developer gave go for all its commands. env holds the variables
+// that go sees.
+func goFlags(env []string) []string {
+	set := func(lines []string, name string) (value string) {
+		for _, line := range lines {
+			if after, ok := strings.CutPrefix(line, name+"="); ok {
+				value = after
+			}
+		}
+
+		return value
+	}
+
+	flags := set(env, "GOFLAGS")
+	if flags == "" {
+		saved, _ := os.ReadFile(set(env, "GOENV")) // by go env -w, and often there is none
+		flags = set(strings.Split(string(saved), "\n"), "GOFLAGS")
+	}
+
+	return strings.Fields(flags)
 }
 
 // readTestArgs reads args as go test does.
@@ -55,9 +75,6 @@ func readTestArgs(args []string) testArgs {
 			}
 
 			wasNamed, inNames, a.namesPackages = true, true, true
-			if strings.HasSuffix(arg, ".go") {
-				a.filesDir = filepath.Dir(arg)
-			}
 
 			continue
 		}
@@ -103,4 +120,21 @@ func readTestArgs(args []string) testArgs {
 	a.showsPassed = a.showsPassed || a.verbose || !a.namesPackages
 
 	return a
+}
+
+// withoutJSONOff returns args without a flag that turns off the -json that jig adds before them.
+func withoutJSONOff(args []string) []string {
+	var kept []string
+
+	for i, arg := range args {
+		if arg == "-args" || arg == "--args" {
+			return append(kept, args[i:]...)
+		}
+
+		if name, _, hasValue := strings.Cut(arg, "="); !hasValue || strings.TrimLeft(name, "-") != "json" {
+			kept = append(kept, arg)
+		}
+	}
+
+	return kept
 }

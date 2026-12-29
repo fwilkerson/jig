@@ -62,7 +62,8 @@ no test runs.
   `go test`, from the cache too. With `t.Attr`, tests have to run as with `-v`, and the events then lack some of that
   output, such as the exit status of a test that calls `os.Exit`. The developer chose this when asked.
 - Go keeps results with `-json` apart from those without it. So each run of jig has to use it.
-- jig writes captures only in the packages of the project's own module, whatever package the arguments name.
+- jig writes captures only in the packages of the project's own module, whatever package the arguments name. A run that
+  names files, such as `jig test cart_test.go`, writes none, since Go has one name for the package of each such run.
 - **A test that needs the whole checkout stays tied**, such as `TestFetch`, which has to run again when any file there
   changes.
 - The first line of each capture says that `go test` writes the file, which is no longer true. Have it name

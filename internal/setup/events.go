@@ -55,6 +55,7 @@ type testedPackage struct {
 	reports prose.Reports
 	printed strings.Builder // what its tests printed, and jig has not yet, up to the last whole line
 	line    string          // the start of the next line
+	events  []byte          // where the user reads the events, those that hold line
 	test    string          // the test that printed last
 	ended   bool
 	passed  bool
@@ -127,14 +128,7 @@ func (e *testEvents) findOrAdd(path string) *testedPackage {
 
 // packageDir returns the directory of a package of the module from its root, or false for any other package.
 func (e *testEvents) packageDir(path string) (dir string, ok bool) {
-	if path == prose.FilesPackage {
-		full, err := filepath.Abs(e.args.filesDir)
-		if err != nil {
-			return "", false
-		}
-
-		dir = filepath.ToSlash(e.fromRoot(full))
-	} else if dir, ok = strings.CutPrefix(path+"/", e.module+"/"); !ok {
+	if dir, ok = strings.CutPrefix(path+"/", e.module+"/"); !ok {
 		return "", false
 	}
 
@@ -194,24 +188,18 @@ func (e *testEvents) read(line []byte) {
 
 	switch {
 	case ev.Action == "output" && e.args.json:
-		rest := pkg.reports.Cut(ev.Output)
-		if rest == "" {
-			return
-		}
-
-		if rest != ev.Output {
-			ev.Output = rest
-			line, _ = json.Marshal(ev)
-			line = append(line, '\n')
-		}
+		e.printf("%s", pkg.cutEvents(ev, line))
 	case ev.Action == "output":
 		pkg.addOutput(ev, e.args.verbose)
-	case ev.Test == "" && slices.Contains([]string{"pass", "fail", "skip"}, ev.Action):
-		e.endPackage(pkg, ev.Action != "fail")
-	}
+	default:
+		if e.args.json {
+			e.printf("%s%s", pkg.events, line)
+			pkg.events, pkg.line = nil, ""
+		}
 
-	if e.args.json {
-		e.printf("%s", line)
+		if ev.Test == "" && slices.Contains([]string{"pass", "fail", "skip"}, ev.Action) {
+			e.endPackage(pkg, ev.Action != "fail")
+		}
 	}
 
 	e.print()
@@ -250,6 +238,34 @@ func (p *testedPackage) addOutput(ev event, verbose bool) {
 		p.printed.WriteString(p.reports.Cut(p.line))
 		p.line = ""
 	}
+}
+
+// cutEvents returns the events to print once ev, which go printed as printed, ends a line. They hold no report. go
+// splits a long line into several events.
+func (p *testedPackage) cutEvents(ev event, printed []byte) []byte {
+	p.line += ev.Output
+	p.events = append(p.events, printed...)
+
+	if !strings.HasSuffix(p.line, "\n") {
+		return nil
+	}
+
+	line, events := p.line, p.events
+	p.line, p.events = "", nil
+
+	rest := p.reports.Cut(line)
+	if rest == line {
+		return events
+	}
+
+	if rest == "" {
+		return nil
+	}
+
+	ev.Output = rest
+	events, _ = json.Marshal(ev) // it holds only strings
+
+	return append(events, '\n')
 }
 
 // writeCapture writes a capture, unless it is right as it is.

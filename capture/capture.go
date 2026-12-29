@@ -20,7 +20,8 @@
 //	shop: no order 42. Run shop orders to list them.
 //
 // They write it also where go takes the result of an earlier run, so a file that you changed or deleted is right again
-// after the next run. go test without jig, as an editor may run it, writes none.
+// after the next run. Neither go test without jig, as an editor may run it, nor a run that names files in place of a
+// package writes any.
 //
 // Check the file in, and each diff shows how the text changed. An id or a time would change the file on every run, so
 // swap each for a fixed value:
@@ -115,7 +116,8 @@ func report(t testing.TB) {
 	pkg := packageTested()
 
 	// A go test that a test starts can have the variable too. Its packages are mostly of another module.
-	ours := strings.HasPrefix(pkg+"/", module+"/") || pkg == prose.FilesPackage
+	// Where go test names files in place of a package, go calls that command-line-arguments, whatever it is.
+	ours := strings.HasPrefix(pkg+"/", module+"/")
 	if t.Failed() || module == "" || !ours {
 		return
 	}

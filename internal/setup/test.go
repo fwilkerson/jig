@@ -41,9 +41,9 @@ func Test(args []string, out, stderr io.Writer, style Style) error {
 
 	p.out = io.MultiWriter(out, &printed)
 
-	passes, env, err := p.test("", args, false, io.MultiWriter(stderr, &errPrinted))
-	if err != nil || passes {
-		return err
+	passes, env, testErr := p.test("", args, false, io.MultiWriter(stderr, &errPrinted))
+	if passes {
+		return testErr
 	}
 
 	mod, err := p.goMod()
@@ -55,7 +55,7 @@ func Test(args []string, out, stderr io.Writer, style Style) error {
 		_, _ = fmt.Fprintf(stderr, "\n%s\n", advice)
 	}
 
-	return ErrFound
+	return cmp.Or(testErr, ErrFound)
 }
 
 // testCheck runs all tests of the module.
@@ -86,13 +86,19 @@ func (p project) test(dir string, args []string, hidesPass bool, stderr io.Write
 	var mu sync.Mutex
 
 	p.out, stderr = lockedWriter{&mu, p.out}, lockedWriter{&mu, stderr}
+
 	events := &testEvents{
-		project: p, module: modfile.ModulePath(mod), args: readTestArgs(args), hidesPass: hidesPass, stderr: stderr,
+		project: p, module: modfile.ModulePath(mod), args: readTestArgs(append(goFlags(env), args...)), hidesPass: hidesPass,
+		stderr: stderr,
+	}
+	if hidesPass {
+		events.args.json, events.args.showsPassed = false, false
 	}
 
 	flags := []string{"test", "-trimpath"}
 	if !events.args.json { // whoever passes -json reads the events, and go then runs the tests as with -v
-		flags = append(flags, "-json", "-v=false")
+		flags = append(flags, "-json", fmt.Sprintf("-v=%t", events.args.verbose))
+		args = withoutJSONOff(args)
 	}
 
 	env = append(env, prose.ReportVariable+"="+events.module)
@@ -210,15 +216,15 @@ func (p project) testsAll() (passes bool, advice string) {
 	run.out = &printed
 
 	passes, env, err := run.test(p.root, []string{"./..."}, true, &printed)
-	if err != nil {
-		p.printf("%v\n", err)
-		return false, ""
-	}
-
 	p.printf("%s", printed.Bytes())
 
+	// Even so, tests may have failed, which matters more.
+	if err != nil {
+		p.printf("%v\n", err)
+	}
+
 	if passes {
-		return true, ""
+		return err == nil, ""
 	}
 
 	return false, testAdvice(printed.String(), mod.Module.Path, os.Environ(), env)

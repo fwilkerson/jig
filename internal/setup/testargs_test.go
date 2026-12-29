@@ -22,7 +22,6 @@ func TestReadTestArgs(t *testing.T) {
 		"./store -custom=value name -v": {namesPackages: true},
 		"./store -args -v":              {namesPackages: true},
 		"./store -args -h":              {namesPackages: true, showsPassed: true},
-		"cart/a_test.go cart/b_test.go": {namesPackages: true, filesDir: "cart"},
 	} {
 		if got := readTestArgs(strings.Fields(args)); got != want {
 			t.Errorf("go test %s is read as %+v, want %+v", args, got, want)
