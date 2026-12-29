@@ -339,9 +339,9 @@ func main() {
 
 	switch command {
 	case "init":
-		err = setup.Init(version(), miseConfig, os.Stdout)
+		err = setup.Init(version(), jigMise, os.Stdout)
 	case "check":
-		err = setup.Check(miseConfig, os.Stdout, style())
+		err = setup.Check(jigMise, os.Stdout, style())
 	case "fix":
 		err = setup.Fix(flags.Args(), os.Stdout)
 	case "sort":
@@ -388,10 +388,11 @@ const usage = `usage: go tool jig <command>
 go doc github.com/fwilkerson/jig says more.
 `
 
-// miseConfig sets the version of each tool that jig brings to a project. No package below the root can embed it.
+// jigMise is the content of mise.toml, which sets the version of each tool that jig brings to a project. No package
+// below the root can embed it.
 //
 //go:embed mise.toml
-var miseConfig string
+var jigMise string
 
 // exit ends the program with the status that err asks for.
 func exit(err error) {

@@ -24,7 +24,8 @@ import (
 
 // Init writes what jig shares to the repository that the working directory is in, and prints what it wrote and what is
 // left to do. version is the version of jig that go.mod should require. If it is empty, go.mod keeps the one it has, or
-// gets the one that go get picks. jigMise is the mise.toml of jig itself, which sets the versions of the tools.
+// gets the one that go get picks. jigMise is the content of jig's own mise.toml, which
+// sets the versions of the tools.
 func Init(version, jigMise string, out io.Writer) error {
 	p, err := open(out)
 	if err != nil {
@@ -191,7 +192,8 @@ type project struct {
 	root string
 	out  io.Writer
 
-	// jigMise is the mise.toml at the root of jig, and not the project's. Only config reads it.
+	// jigMise is the content of jig's own mise.toml, and not of the project's. Only Init and Check set it, since no
+	// other command calls config.
 	jigMise string
 }
 
@@ -204,7 +206,7 @@ func (p project) command(name string, args ...string) *exec.Cmd {
 
 // config returns the content of each file that jig owns. That leaves out the skill where the project has its own.
 func (p project) config() (map[string]string, error) {
-	versions, err := p.versions()
+	replacer, err := p.versionReplacer()
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +227,7 @@ func (p project) config() (map[string]string, error) {
 			return nil, err
 		}
 
-		config[path] = versions.Replace(string(text))
+		config[path] = replacer.Replace(string(text))
 	}
 
 	for _, name := range p.lefthookSettings() {
@@ -529,6 +531,35 @@ func (p project) tidy() error {
 	return err
 }
 
+// versionReplacer returns a replacer that puts the versions into a file that jig embeds, where a placeholder such as
+// RUMDL_VERSION stands for each. The version of Go comes from go.mod, and those of the tools from jigMise.
+func (p project) versionReplacer() (*strings.Replacer, error) {
+	mod, err := p.goMod()
+	if err != nil {
+		return nil, err
+	}
+
+	byTool := map[string]string{}
+	for _, pin := range toolPin.FindAllStringSubmatch(p.jigMise, -1) {
+		byTool[pin[1]] = pin[2]
+	}
+
+	replace := []string{"GO_VERSION", mod.Go}
+
+	for _, t := range []struct{ tool, placeholder string }{
+		{"golangci-lint", "GOLANGCI_LINT_VERSION"}, {"lefthook", "LEFTHOOK_VERSION"}, {"rumdl", "RUMDL_VERSION"},
+	} {
+		if byTool[t.tool] == "" {
+			return nil, fmt.Errorf("mise.toml at the root of jig sets no version of %s. Add it under [tools], as in "+
+				"%[1]s = \"1.2.3\"", t.tool)
+		}
+
+		replace = append(replace, t.placeholder, byTool[t.tool])
+	}
+
+	return strings.NewReplacer(replace...), nil
+}
+
 // versionTodo says what to do about each tool that the project's own config takes at another version than jig's.
 func (p project) versionTodo() ([]string, error) {
 	out, err := p.output("mise", "ls", "--current", "--json")
@@ -559,34 +590,6 @@ func (p project) versionTodo() ([]string, error) {
 	}
 
 	return todo, nil
-}
-
-// versions replaces the name that stands for each version in the files that jig embeds.
-func (p project) versions() (*strings.Replacer, error) {
-	mod, err := p.goMod()
-	if err != nil {
-		return nil, err
-	}
-
-	byTool := map[string]string{}
-	for _, pin := range toolPin.FindAllStringSubmatch(p.jigMise, -1) {
-		byTool[pin[1]] = pin[2]
-	}
-
-	replace := []string{"GO_VERSION", mod.Go}
-
-	for _, t := range []struct{ tool, name string }{
-		{"golangci-lint", "GOLANGCI_LINT_VERSION"}, {"lefthook", "LEFTHOOK_VERSION"}, {"rumdl", "RUMDL_VERSION"},
-	} {
-		if byTool[t.tool] == "" {
-			return nil, fmt.Errorf("mise.toml at the root of jig sets no version of %s. Add it under [tools], as in "+
-				"%[1]s = \"1.2.3\"", t.tool)
-		}
-
-		replace = append(replace, t.name, byTool[t.tool])
-	}
-
-	return strings.NewReplacer(replace...), nil
 }
 
 // writeConfig writes each file of jig's that is missing or out of date, and returns the paths it wrote. It also starts
