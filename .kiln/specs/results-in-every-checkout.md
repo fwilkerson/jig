@@ -39,12 +39,14 @@ no test runs.
    others as they are. A test that fails, or that saved nothing, leaves its capture alone too, and the tests beside it
    still write theirs.
 5. **A long capture:** one of 100 KB, with lines of 10 KB, is the same byte for byte as the one that v0.8.0 writes,
-   apart from its first line. So is that of a run with `-count=2`.
+   apart from its first line. So is one with colour codes, and that of a run with `-count=2`. What a program prints that
+   a test starts never becomes a capture of that test, such as the test binary itself or a nested `go test`.
 6. **What jig prints:** `go tool jig test` with arguments prints what `go test` does with the same ones, apart from the
-   times and the order of the packages. See that for a pass, a failure in one of several subtests that run in parallel,
-   a skipped test, a panic, a test that calls `os.Exit`, a timeout, code that does not build, a package without tests,
-   and an example that fails. See it also with `-v`, `-json`, `-run` that matches nothing, `-bench`, `-cover`, `-list`
-   and `-c`. `jig check`, and `jig test` without arguments, print what they do today.
+   times, the order of the packages, and the escape character of a colour, which `go test -json` drops. See that for a
+   pass, a failure in one of several subtests that run in parallel, a skipped test, a panic, a test that calls
+   `os.Exit`, a timeout, code that does not build, a package without tests, and an example that fails. See it also with
+   `-v`, `-json`, `-run` that matches nothing, `-bench`, `-cover`, `-list` and `-c`. `jig check`, and `jig test` without
+   arguments, print what they do today.
 7. **One result for both:** after `go tool jig test ./store` has passed, `jig check` does not run the tests of `store`
    again.
 8. **The gate:** `mise run check` keeps to its limit in CLAUDE.md. On a quiet machine it took 4.2 to 4.5 seconds after a
@@ -55,16 +57,12 @@ no test runs.
 - **Decision:** this design took the place of one in which `capture` read its file behind Go's back, a variable held the
   hash of the captures, and jig read Go's debug output. The developer wants no such tricks. If this one needs one, stop
   and ask.
-- **It was tried.** `capture` reports its text with `t.Attr`, and `jig test` and `jig check` both run `go test -json`,
-  which has the reports in it, from the cache too. In jig, that held for tests 2 and 3. With no change, `go test -json`
-  took 0.08 seconds longer than `go test`.
-- **To print as `go test` does is most of the work.** The trial got it wrong in places. A comment in
-  `internal/setup/test.go` says why jig does not use `-json` today: Go keeps such results apart from those without it.
-  So each run of jig has to use it.
-- `go test -json` breaks a line of over 4096 bytes, and then holds no attribute for it. So a long capture takes several.
-  Go calls attributes unordered, and with `-count=2` each comes twice.
+- **Decision:** `capture` prints its text to stdout as encoded lines, where a variable that jig sets is there, and jig
+  takes them out. `jig test` and `jig check` both run `go test -json -v=false`, whose events hold the plain output of
+  `go test`, from the cache too. With `t.Attr`, tests have to run as with `-v`, and the events then lack some of that
+  output, such as the exit status of a test that calls `os.Exit`. The developer chose this when asked.
+- Go keeps results with `-json` apart from those without it. So each run of jig has to use it.
 - jig writes captures only in the packages of the project's own module, whatever package the arguments name.
-- With `-json`, tests run as with `-v`, so `testing.Verbose` is true in each. Say that in the docs.
 - **A test that needs the whole checkout stays tied**, such as `TestFetch`, which has to run again when any file there
   changes.
 - The first line of each capture says that `go test` writes the file, which is no longer true. Have it name

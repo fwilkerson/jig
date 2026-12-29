@@ -1,4 +1,4 @@
-TestCheck shows each state below. go test writes this file again on each run.
+TestCheck shows each state below. go tool jig test writes this file.
 -- a project with a few problems --
 $ go tool jig check
 ok  	example.org/other	0.00s

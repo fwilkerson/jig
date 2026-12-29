@@ -123,8 +123,8 @@ SHOP_DB = "{{env.SHOP_DB}}" # from the shell, which has to set it
 
 mise asks for trust in such a config. In a new clone, run `mise run check` or `mise trust` first.
 
-Go runs a test again in a new checkout if it opens a file of the module, such as one in `testdata`. Package `capture`
-does so. Embed a file that your test only reads, and a pass counts there too:
+Go runs a test again in a new checkout if it opens a file of the module, such as one in `testdata`. Embed a file that
+your test only reads, and a pass counts there too:
 
 ```go
 //go:embed testdata/order.json
@@ -145,7 +145,10 @@ func TestRefund(t *testing.T) {
 }
 ```
 
-When the test passes, it writes `testdata/shown/TestRefund.txtar` in its package's directory. Check that file in.
+When the test passes, `go tool jig test` and `jig check` write `testdata/shown/TestRefund.txtar` in its package's
+directory. Check that file in. They also write it where the test need not run again, so a file that is missing or wrong
+is right after the next run. `go test` without jig writes none.
+
 `capture.Page` takes the HTML of a page, and keeps the text that a user sees.
 
 `go tool jig strings` lists every message in the code, and where a capture shows it:

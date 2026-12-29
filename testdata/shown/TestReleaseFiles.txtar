@@ -1,4 +1,4 @@
-TestReleaseFiles shows each state below. go test writes this file again on each run.
+TestReleaseFiles shows each state below. go tool jig test writes this file.
 -- someone ends the build --
 $ go tool jig release v0.5.0 notes.md
 jig: stopped at build-release: someone ended the command. To go on, run it again

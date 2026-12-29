@@ -13,7 +13,12 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
+
+	"golang.org/x/mod/modfile"
+
+	"github.com/fwilkerson/jig/internal/prose"
 )
 
 // Test runs go test with args as Check does, so that what passes here does not run again there. A path in args is from
@@ -36,7 +41,7 @@ func Test(args []string, out, stderr io.Writer, style Style) error {
 
 	p.out = io.MultiWriter(out, &printed)
 
-	passes, env, err := p.test("", args, io.MultiWriter(stderr, &errPrinted))
+	passes, env, err := p.test("", args, false, io.MultiWriter(stderr, &errPrinted))
 	if err != nil || passes {
 		return err
 	}
@@ -59,22 +64,48 @@ var testCheck = check{"go test", project.testsAll}
 // systemPath lists where a system and Homebrew keep their commands. It is the same wherever a test runs, unlike PATH.
 const systemPath = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-// test runs go test in dir, and returns whether it passes, and the variables that the tests saw.
+// test runs go test in dir, writes the captures of the tests that pass, and returns whether all pass, and the variables
+// that the tests saw. With hidesPass, it prints nothing of a package that passes.
 //
 // go answers from an earlier run if that run had the same binary, and if each variable that the test read is as it was.
 // -trimpath keeps the path of the checkout out of the binary, and testEnv keeps out what differs from one shell to the
-// next.
-func (p project) test(dir string, args []string, stderr io.Writer) (passes bool, env []string, err error) {
+// next. It also goes by the flags, so each run has -json, whose results hold what the tests reported.
+func (p project) test(dir string, args []string, hidesPass bool, stderr io.Writer) (
+	passes bool, env []string, err error,
+) {
 	goroot, env, err := p.testEnv()
 	if err != nil {
 		return false, nil, err
 	}
 
-	cmd := exec.Command(filepath.Join(goroot, "bin", "go"), append([]string{"test", "-trimpath"}, args...)...)
+	mod, err := os.ReadFile(p.path("go.mod"))
+	if err != nil {
+		return false, nil, err
+	}
+
+	var mu sync.Mutex
+
+	p.out, stderr = lockedWriter{&mu, p.out}, lockedWriter{&mu, stderr}
+	events := &testEvents{
+		project: p, module: modfile.ModulePath(mod), args: readTestArgs(args), hidesPass: hidesPass, stderr: stderr,
+	}
+
+	flags := []string{"test", "-trimpath", "-json", "-v=false"}
+	if events.args.json {
+		flags = flags[:2] // the user reads the events, and those of a test that runs with -v
+	}
+
+	env = append(env, prose.ReportVariable+"="+events.module)
+
+	cmd := exec.Command(filepath.Join(goroot, "bin", "go"), append(flags, args...)...)
 	cmd.Dir, cmd.Env, cmd.Stderr = dir, env, stderr
 	cmd.WaitDelay = 5 * time.Second // a process that a test left behind may hold the output open
 
-	return p.runShown(cmd), env, nil
+	p.out = events
+	passes = p.runShown(cmd)
+	events.end(passes)
+
+	return passes, env, events.err
 }
 
 // testEnv returns the root of the go that the project uses, and the variables that its tests see.
@@ -178,17 +209,13 @@ func (p project) testsAll() (passes bool, advice string) {
 	run := p
 	run.out = &printed
 
-	passes, env, err := run.test(p.root, []string{"./..."}, &printed)
+	passes, env, err := run.test(p.root, []string{"./..."}, true, &printed)
 	if err != nil {
 		p.printf("%v\n", err)
 		return false, ""
 	}
 
-	// go test -json would tell go's own lines from those of a test, but go does not count a pass with -json for a run
-	// without it, such as jig test ./store. A test may print such a line too, but hardly one that names a package of
-	// this module.
-	passed := regexp.MustCompile(`(?m)^(ok  |\?   )\t` + regexp.QuoteMeta(mod.Module.Path) + `[/\t].*\n`)
-	p.printf("%s", passed.ReplaceAll(printed.Bytes(), nil))
+	p.printf("%s", printed.Bytes())
 
 	if passes {
 		return true, ""

@@ -20,7 +20,7 @@ type State struct{ Name, Text string }
 
 // Capture returns the content of the capture of a test, with the states in the order given.
 func Capture(test string, states []State) []byte {
-	b := fmt.Appendf(nil, "%s shows each state below. go test writes this file again on each run.\n", test)
+	b := fmt.Appendf(nil, "%s shows each state below. go tool jig test writes this file.\n", test)
 	for _, s := range states {
 		b = fmt.Appendf(b, "-- %s --\n%s", s.Name, s.Text)
 		if !strings.HasSuffix(s.Text, "\n") {

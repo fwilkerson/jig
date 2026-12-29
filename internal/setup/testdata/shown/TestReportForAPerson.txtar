@@ -1,4 +1,4 @@
-TestReportForAPerson shows each state below. go test writes this file again on each run.
+TestReportForAPerson shows each state below. go tool jig test writes this file.
 -- a failed check at a terminal without colour --
 ✗ jig sort  0.0s
 

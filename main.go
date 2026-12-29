@@ -85,6 +85,7 @@
 //   - HOME, GOCACHE, GOENV, GOMODCACHE, GOPATH, GOROOT and MISE_DATA_DIR
 //   - MISE_CONFIG_DIR and MISE_STATE_DIR, if mise keeps these elsewhere than usual
 //   - PATH, with go, the project's tools, mise and its shims, and the directories of the system and of Homebrew
+//   - JIG_CAPTURE, for package capture
 //
 // So a test that needs another variable fails until mise.toml sets it. That may take the value from the shell:
 //
@@ -104,8 +105,14 @@
 // With no argument, jig test runs all, and prints as jig check does. With any, it prints what go test does. Of the
 // flags of go test, only a run without any counts for jig check.
 //
-// Go does run a test again in a new checkout if it opens a file of its module, as package capture does, since Go goes
-// by the file's path and time. Embed a file that a test only reads to avoid that.
+// Both also write the captures of the tests that pass, for package [github.com/fwilkerson/jig/capture]. Go keeps what a
+// test reports with its result, so they write a capture that is missing or wrong without running the test again.
+//
+// jig reads what go test -json prints, and shows it as go test does without that flag. Go drops the escape character
+// there, so a colour that a test prints shows as [31m.
+//
+// Go does run a test again in a new checkout if it opens a file of its module, since Go goes by the file's path and
+// time. Embed a file that a test only reads to avoid that.
 //
 // Under -trimpath, runtime.Caller gives a path that starts with the module's, and not with the checkout's. So find a
 // file from the working directory, which is that of the test's package.

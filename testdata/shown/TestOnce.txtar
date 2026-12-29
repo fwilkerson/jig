@@ -1,4 +1,4 @@
-TestOnce shows each state below. go test writes this file again on each run.
+TestOnce shows each state below. go tool jig test writes this file.
 -- a range of commits, with a comma as in a sentence --
 $ go tool jig once HEAD~1...HEAD,
 cart.go:15: Cart.add, called at cart.go:10 in Cart.Total

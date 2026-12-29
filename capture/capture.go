@@ -10,14 +10,17 @@
 //		capture.Text(t, "a refund of an order that does not exist", "$ shop refund 42\n"+string(out))
 //	}
 //
-// When the test passes, [Text] and [Page] write testdata/shown/TestCheckout.txtar:
+// When the test passes, go tool jig test and jig check write testdata/shown/TestCheckout.txtar:
 //
-//	TestCheckout shows each state below. go test writes this file again on each run.
+//	TestCheckout shows each state below. go tool jig test writes this file.
 //	-- an empty cart --
 //	Your cart is empty.
 //	-- a refund of an order that does not exist --
 //	$ shop refund 42
 //	shop: no order 42. Run shop orders to list them.
+//
+// They write it also where go takes the result of an earlier run, so a file that you changed or deleted is right again
+// after the next run. go test without jig, as an editor may run it, writes none.
 //
 // Check the file in, and each diff shows how the text changed. An id or a time would change the file on every run, so
 // swap each for a fixed value:
@@ -27,10 +30,9 @@
 package capture
 
 import (
-	"bytes"
-	"cmp"
+	"io"
 	"os"
-	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"testing"
@@ -62,7 +64,7 @@ func Text(t testing.TB, state, text string) {
 	}
 
 	if _, ok := shown.states[t]; !ok {
-		t.Cleanup(func() { writeCapture(t) })
+		t.Cleanup(func() { report(t) })
 	}
 
 	// go-cmp swaps in non-breaking spaces at random, which would change the capture on each run.
@@ -70,52 +72,58 @@ func Text(t testing.TB, state, text string) {
 	shown.states[t] = append(shown.states[t], prose.State{Name: state, Text: text})
 }
 
-// dir is read at startup, since a test may change its working directory.
-var dir, _ = os.Getwd()
+// stdout is where jig reads the reports. It is set at startup, since a test may put another file in the place of
+// os.Stdout.
+var stdout io.Writer = os.Stdout
+
+// module is the path of the module that jig tests, and empty where go test runs without jig. A program that a test
+// starts must not report too, such as the test binary itself, so the variable is gone before a test can pass it on.
+var module = func() string {
+	path := os.Getenv(prose.ReportVariable)
+	_ = os.Unsetenv(prose.ReportVariable)
+
+	return path
+}()
 
 var shown struct {
 	sync.Mutex
 	states map[testing.TB][]prose.State
 }
 
-// writeCapture writes the states that t saved to its file in testdata/shown, unless t failed, and forgets them.
-func writeCapture(t testing.TB) {
+// packageTested returns the import path of the package whose tests this binary runs.
+func packageTested() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+
+	return strings.TrimSuffix(info.Path, ".test")
+}
+
+// report tells jig the states that t saved, unless t failed, and forgets them. jig then writes the file, so no test
+// opens one, which would tie its result to the checkout.
+func report(t testing.TB) {
 	shown.Lock()
 	states := shown.states[t]
 	delete(shown.states, t)
 	shown.Unlock()
 
-	if t.Failed() {
+	// go tells results with and without the variable apart only where a test reads it. What this returns does not
+	// matter.
+	_ = os.Getenv(prose.ReportVariable)
+
+	pkg := packageTested()
+
+	// A go test that a test starts can have the variable too. Its packages are mostly of another module.
+	ours := strings.HasPrefix(pkg+"/", module+"/") || pkg == prose.FilesPackage
+	if t.Failed() || module == "" || !ours {
 		return
 	}
 
-	if err := writeFile(filepath.Join(dir, prose.CaptureFile(t.Name())), prose.Capture(t.Name(), states)); err != nil {
-		t.Error(err)
+	for _, line := range prose.Report(pkg, t.Name(), prose.Capture(t.Name(), states)) {
+		if _, err := io.WriteString(stdout, line); err != nil {
+			t.Error(err)
+			return
+		}
 	}
-}
-
-func writeFile(path string, body []byte) error {
-	// Skip the write if nothing changed, since any write makes go test discard cached test results.
-	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, body) {
-		return nil
-	}
-
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-
-	// go test runs packages in parallel, so another package's test may read this file while we write it.
-	// Write a temporary file, then move it to path, and that test sees the old text or the new, never half.
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".capture-*")
-	if err != nil {
-		return err
-	}
-
-	_, err = tmp.Write(body)
-	if err := cmp.Or(err, tmp.Close()); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-
-	return os.Rename(tmp.Name(), path)
 }

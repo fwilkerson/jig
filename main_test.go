@@ -2,6 +2,7 @@ package main
 
 import (
 	_ "embed"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -378,8 +379,9 @@ func TestOnce(t *testing.T) {
 	show("a change of Markdown and tests", "HEAD~1..HEAD", "There is no Go code outside of tests in HEAD~1..HEAD.\n", false)
 }
 
-// TestPassedTestsDoNotRunAgain passes a test alone, and then checks another worktree from another environment. The test
-// depends on every variable that it sees.
+// TestPassedTestsDoNotRunAgain passes the tests of a package alone, and then checks another worktree from another
+// environment, which lacks their capture. One of them depends on every variable that it sees. Another one saves a
+// capture, and shows what a test in a process of its own prints that saves one too.
 func TestPassedTestsDoNotRunAgain(t *testing.T) {
 	t.Parallel()
 
@@ -392,6 +394,12 @@ func TestPassedTestsDoNotRunAgain(t *testing.T) {
 		"\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\n"+
 		"\tif _, err := f.WriteString(\"run\\n\"); err != nil {\n\t\tt.Fatal(err)\n\t}\n\n\tfor _, v := range os.Environ() {\n"+
 		"\t\tname, _, _ := strings.Cut(v, \"=\")\n\t\tos.Getenv(name)\n\t}\n}\n")
+	r.write("seen/shown_test.go", "package seen\n\nimport (\n\t\"os\"\n\t\"os/exec\"\n\t\"testing\"\n\n"+
+		"\t\"github.com/fwilkerson/jig/capture\"\n)\n\nfunc TestChild(t *testing.T) {\n\tif os.Getenv(\"SHOP_CHILD\") != \"\" {\n"+
+		"\t\tcapture.Text(t, \"a state\", \"of the child\")\n\t}\n}\n\nfunc TestShown(t *testing.T) {\n"+
+		"\tcmd := exec.Command(os.Args[0], \"-test.run=TestChild\")\n\tcmd.Env = append(os.Environ(), \"SHOP_CHILD=1\")\n"+
+		"\tcmd.Stdout = os.Stdout\n\n\tif err := cmd.Run(); err != nil {\n\t\tt.Fatal(err)\n\t}\n\n"+
+		"\tcapture.Text(t, \"a colour\", \"\\x1b[31mred\\x1b[0m\")\n}\n")
 	r.init()
 	r.git("add", "-A")
 	r.git("commit", "--no-verify", "-m", "set up")
@@ -411,6 +419,15 @@ func TestPassedTestsDoNotRunAgain(t *testing.T) {
 
 	if ran, err := os.ReadFile(runs); string(ran) != "run\n" {
 		t.Errorf("the test wrote %q (%v), want it to run once", ran, err)
+	}
+
+	const want = "TestShown shows each state below. go tool jig test writes this file.\n-- a colour --\n\x1b[31mred\x1b[0m\n"
+	if got := other.read("seen/testdata/shown/TestShown.txtar"); got != want {
+		t.Errorf("the capture in the other worktree holds %q, want %q", got, want)
+	}
+
+	if status := other.git("status", "--short", "--untracked-files=all"); status != "?? seen/testdata/shown/TestShown.txtar\n" {
+		t.Errorf("git status shows %q in the other worktree, want one capture", status)
 	}
 }
 
@@ -515,6 +532,37 @@ func TestTestFindsFilesFromItsDirectory(t *testing.T) {
 	}
 
 	capture.Text(t, "a test that opens a path from runtime.Caller", "$ go tool jig test .\n"+withoutTimes(out))
+}
+
+// TestTestPrintsWhatGoTestDoes compares both for packages that pass, fail, exit, do not build and have no tests.
+func TestTestPrintsWhatGoTestDoes(t *testing.T) {
+	t.Parallel()
+
+	r := newRepo(t)
+	r.write("broken/broken_test.go", "package broken\n\nvar total int = \"3\"\n")
+	r.write("cart/cart_test.go", "package cart\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\n\nfunc TestCart(t *testing.T) {\n"+
+		"\tt.Log(\"a cart\")\n\tfmt.Println(\"{\\n    3\\n}\")\n\n\tfor _, name := range []string{\"soup\", \"tea\"} {\n"+
+		"\t\tt.Run(name, func(t *testing.T) {\n\t\t\tt.Log(\"two\\nlines\")\n\n\t\t\tif name == \"tea\" {\n\t\t\t\tt.Error(\"cold\")\n"+
+		"\t\t\t}\n\t\t})\n\t}\n\n\tt.Log(\"done\")\n}\n\nfunc TestTotal(t *testing.T) { t.Log(\"it passes\") }\n")
+	r.write("exit/exit_test.go", "package exit\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestExit(*testing.T) { os.Exit(3) }\n")
+	r.write("page/page.go", "package page\n")
+	r.write("tax/tax_test.go", "package tax\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\n\nfunc TestTax(*testing.T) { fmt.Println(\"3%\") }\n")
+
+	for _, args := range [][]string{{"./..."}, {"-v", "./cart"}} {
+		print := func(cmd *exec.Cmd) string {
+			var stdout, stderr strings.Builder
+
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			err := cmd.Run()
+
+			return withoutTimes(fmt.Sprintf("%s\non stderr:\n%s\n%v", &stdout, &stderr, err))
+		}
+
+		want := print(r.command("go", append([]string{"test", "-trimpath"}, args...)...))
+		if got := print(r.jigCommand(append([]string{"test"}, args...)...)); got != want {
+			t.Errorf("jig test %v prints\n%s\nwant what go test prints\n%s", args, got, want)
+		}
+	}
 }
 
 // TestTestSeesWhatMiseSets fails a test for want of a variable, and passes it once mise.toml sets that, as the output
@@ -641,6 +689,14 @@ func (r repo) init() string {
 func (r repo) jig(args ...string) (string, error) {
 	r.Helper()
 
+	out, err := r.jigCommand(args...).CombinedOutput()
+
+	return string(out), err
+}
+
+func (r repo) jigCommand(args ...string) *exec.Cmd {
+	r.Helper()
+
 	self, err := os.Executable()
 	if err != nil {
 		r.Fatal(err)
@@ -649,9 +705,8 @@ func (r repo) jig(args ...string) (string, error) {
 	cmd := r.command(self, args...)
 	cmd.Env = append(cmd.Environ(), "RUN_JIG=1")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // there is no terminal, wherever the tests run
-	out, err := cmd.CombinedOutput()
 
-	return string(out), err
+	return cmd
 }
 
 func (r repo) read(name string) string {

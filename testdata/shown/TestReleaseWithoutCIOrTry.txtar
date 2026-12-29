@@ -1,4 +1,4 @@
-TestReleaseWithoutCIOrTry shows each state below. go test writes this file again on each run.
+TestReleaseWithoutCIOrTry shows each state below. go tool jig test writes this file.
 -- a project with neither a workflow nor a task that tries a release --
 $ go tool jig release v0.5.0 notes.md
 jig: v0.5.0 is out. There was no CI to wait for, since no workflow on GitHub runs for this commit. Nothing tried it, since the project has no mise task try-release. See https://github.com/ada/shop/releases/tag/v0.5.0
